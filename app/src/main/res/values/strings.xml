@@ -1,0 +1,1 @@
+<resources><string name="access_description">识别 Notein 当前文档标题，切换对应对话并唤起浮动按钮。选文菜单旁显示“侧边提问”和“暂存标注”，仅在你点击时执行复制并暂存选文。仅点击“当前页”时截取 Notein 页面。华为平板可在 QQ 文件预览中显示导入按钮，点击后借助本机预览和分享将文档交给选定的笔记应用。不会发送 QQ 消息。</string></resources>

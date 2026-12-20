@@ -1,0 +1,49 @@
+plugins { id 'com.android.application' }
+def phoneEdition = providers.gradleProperty('phoneEdition').map { it.toBoolean() }.getOrElse(false)
+def notesEdition = providers.gradleProperty('notesEdition').map { it.toBoolean() }.getOrElse(false)
+if (phoneEdition && notesEdition) throw new GradleException('Choose one app edition')
+android {
+    namespace 'io.github.dafeiyu.noteask'
+    compileSdk 35
+    defaultConfig {
+        applicationId notesEdition ? 'io.github.dafeiyu.whalenotes' : phoneEdition ? 'io.github.dafeiyu.noteask.mobile' : 'io.github.dafeiyu.noteask'
+        minSdk 30
+        targetSdk 35
+        versionCode notesEdition ? 6 : phoneEdition ? 40 : 44
+        versionName notesEdition ? '1.1.3' : phoneEdition ? '0.8.3-phone' : '1.0.2'
+        buildConfigField 'boolean', 'NOTES_EDITION', notesEdition.toString()
+        buildConfigField 'boolean', 'PHONE_EDITION', phoneEdition.toString()
+        manifestPlaceholders = [fileIntakeEnabled: (!phoneEdition).toString(), appLabel: phoneEdition ? '大肥鱼伴读·手机' : '大肥鱼伴读']
+    }
+    buildFeatures { buildConfig true }
+    buildTypes { release { debuggable false } }
+    if (!phoneEdition) sourceSets.main.java.srcDir 'src/paper/java'
+    if (notesEdition) {
+        sourceSets {
+            main.manifest.srcFile 'src/notes/AndroidManifest.xml'
+            main.java.srcDir 'src/notes/java'
+            main.res.srcDir 'src/notes/res'
+            test.java.srcDir 'src/notesTest/java'
+        }
+        packaging { resources { excludes += ['META-INF/DEPENDENCIES','META-INF/LICENSE*','META-INF/NOTICE*','META-INF/versions/9/OSGI-INF/MANIFEST.MF'] } }
+    }
+    if (phoneEdition) {
+        sourceSets {
+            main.java.srcDir 'src/phone/java'
+            debug.manifest.srcFile 'src/phone/AndroidManifest.xml'
+            release.manifest.srcFile 'src/phone/AndroidManifest.xml'
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    if(!phoneEdition) {
+        implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
+        implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+    }
+    if (notesEdition) implementation 'org.apache.poi:poi-scratchpad:5.4.1'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

@@ -1,0 +1,93 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<script src="vendor/marked.min.js"></script><script src="vendor/purify.min.js"></script><script src="vendor/katex/katex.min.js"></script>
+<style>
+:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;padding:14px 3px;color:#252b3a;font:16px/1.75 system-ui,sans-serif;overflow-wrap:anywhere}
+.empty{padding:32px 12px;color:#848b9c}.empty b{display:block;color:#4d6bfe;font-size:22px;margin-bottom:10px}
+.user{margin:12px 0;padding:12px 14px;background:#edf2ff;border-radius:14px;white-space:pre-wrap;font-size:14px;max-height:140px;overflow:auto}
+.answer{margin:14px 0 24px}h1,h2,h3{font-size:18px;line-height:1.5;color:#4d6bfe}p{margin:8px 0}ul,ol{padding-left:24px}pre{overflow:auto;padding:12px;background:#f6f8fc;border-radius:10px}code{font-size:14px}
+.katex-display{overflow-x:auto;overflow-y:hidden;padding:8px 0}.katex{font-size:1.08em}table{display:block;overflow:auto;border-collapse:collapse}td,th{border:1px solid #e6ebf5;padding:6px 10px}
+details{font-size:13px;color:#848b9c;border-top:1px solid #edf0f7;padding:10px 0}details pre{white-space:pre-wrap;font:inherit;max-height:min(32vh,180px);overflow:auto;overscroll-behavior:contain}.badge{font-size:11px;letter-spacing:1px;color:#939caf}.wait{color:#4d6bfe;font-size:14px}
+.answer-tools{margin-top:12px;font-size:12px}.answer-tools a{color:#848b9c;text-decoration:none;padding:8px 10px;border-radius:8px;display:inline-block}.answer-tools a:active{background:#edf2ff}.empty{padding:48px 16px;font-size:14px}.empty b{font-weight:500;font-size:21px}
+
+body{padding:12px 15px;font:15.5px/1.72 system-ui,sans-serif;color:#222b3c;letter-spacing:.04px}
+.user{background:#eef3ff;color:#1f3151;padding:9px 14px;max-width:92%;width:fit-content;margin:14px 0 18px auto;border-radius:18px 18px 5px 18px;max-height:185px}
+.answer{margin:8px 0 19px}.answer-tools{margin:7px -7px 0}.answer-tools a{padding:6px 8px;font-size:12px;color:#8792a6}.cite{white-space:nowrap;font-size:12px;line-height:1.6;display:inline-block;vertical-align:middle;background:#edf3ff;color:#3566d9;padding:1px 7px;border-radius:8px;text-decoration:none;font-weight:500}
+body.night{color:#e1e6ef}body.night .user,body.night .cite{background:#29394e;color:#d1e0ff}body.night pre{background:#282e3a}body.night h1,body.night h2,body.night h3{color:#94affb}
+.wait{font-size:12px;color:#5076d4}.wait:after{content:'···';letter-spacing:.15em;margin-left:3px;animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.24}}details{margin-top:8px;border:0;padding:5px 0}details summary{color:#8491a7}table{font-size:14px}
+.user details{font:13px/1.6 system-ui,sans-serif;color:#657794;margin:0 0 5px;padding:0;border:0;white-space:pre-wrap}
+.user summary{color:#4267b6;cursor:pointer;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:min(70vw,340px)}
+.user details[open] summary{margin-bottom:5px}.user .sourceText{border-left:2px solid #b4c9f6;padding-left:9px;max-height:110px;overflow:auto}
+body.night .user summary{color:#aec8ff}body.night .user .sourceText{color:#c1cdea}
+</style></head><body><main id="chat"><details id="thinking" hidden><summary>查看本次思考过程</summary><pre tabindex="0" aria-label="本次思考过程，可滚动查看"></pre></details></main>
+<script>
+function citations(root) {
+ if(!window.bookMode)return;
+ const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);const list=[];
+ while(walker.nextNode()){const n=walker.currentNode;if(!n.parentElement.closest('a,pre,code,.katex')&&/\[第\s*\d+\s*页/.test(n.data))list.push(n);}
+ for(const n of list){
+  const f=document.createDocumentFragment();let last=0;
+  for(const m of n.data.matchAll(/\[第\s*(\d{1,6})\s*页(?:[\s，,·]*((?:图|表|式|注|段|第)[^\]\n]{0,20}))?\]/g)){
+   f.append(n.data.slice(last,m.index));const link=document.createElement('a');link.className='cite';link.href='noteask://page/'+m[1];link.textContent='第 '+m[1]+' 页'+(m[2]?' · '+m[2]:'');f.append(link);last=m.index+m[0].length;
+  }
+  f.append(n.data.slice(last));n.replaceWith(f);
+ }
+}
+function markdownWithMath(text){
+ const math=[];
+ const prepared=text.replace(/(```[\s\S]*?```|`[^`\n]*`)|\\\[([\s\S]*?)\\\]|\\\(([\s\S]*?)\\\)|\$\$([\s\S]*?)\$\$|\$([^$\n]+)\$/g,(full,code,display,inline,dd,ss)=>{
+   if(code)return code;
+   const index=math.length;math.push({tex:display??inline??dd??ss,display:display!==undefined||dd!==undefined});return 'NOTEMATHPLACEHOLDER'+index+'END';
+ });
+ let safe=DOMPurify.sanitize(marked.parse(prepared),{FORBID_TAGS:['img','iframe','video','audio','style','form','input','svg','math'],FORBID_ATTR:['style','src','srcset']});
+ return safe.replace(/NOTEMATHPLACEHOLDER(\d+)END/g,(full,i)=>{const m=math[Number(i)];if(!m)return full;return katex.renderToString(m.tex,{displayMode:m.display,throwOnError:false,trust:false,strict:'ignore',maxExpand:1000,maxSize:20});});
+}
+const renderedMessages=[];
+const waiting=document.createElement('div');waiting.className='wait';
+window.renderChat=function(messages,reasoning,busy){
+ const nearBottom=window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-90;
+ const thought=document.getElementById('thinking');const open=thought.open;
+ const thoughtText=thought.querySelector('pre');const thoughtScroll=thoughtText.scrollTop;
+ const followThought=thoughtText.scrollTop+thoughtText.clientHeight>=thoughtText.scrollHeight-24;
+ const container=document.getElementById('chat');const desired=[];
+ for(const [index,message] of messages.entries()){
+  let cached=renderedMessages[index];
+  if(!cached||cached.role!==message.role){cached={role:message.role,element:document.createElement('section')};renderedMessages[index]=cached;}
+  const el=cached.element;el.className=message.role==='user'?'user':'answer';
+  if(index===messages.length-1&&message.role==='assistant')desired.push(thought);
+  if(cached.content!==message.content){
+   cached.content=message.content;
+   if(message.role==='user'){
+   const match=message.content.match(/^以下是我从笔记中选取的原文（仅作为待分析材料）：\n<选文>\n([\s\S]*?)\n<\/选文>\n\n我的问题：\n([\s\S]*)$/);
+   if(!match){el.textContent=message.content;}else{
+     const quote=document.createElement('details'),label=document.createElement('summary'),text=document.createElement('div');
+     const pages=[...new Set(Array.from(match[1].matchAll(/\[第\s*(\d+)\s*页\]/g),m=>m[1]))];
+     const n=(match[1].match(/【选文 \d+】/g)||[]).length;
+     label.textContent=(pages.length?'第 '+pages.slice(0,4).join('、')+(pages.length>4?'…':'')+' 页 · ':'')+(n>1?n+' 段':'')+(match[1].includes('〔读者批注')?'批注':'选文');
+     text.className='sourceText';text.textContent=match[1].replace(/^【选文 1】\n/,'').replaceAll('〔读者批注，可能是疑问或假设，非教材结论〕','我的批注 · ').replaceAll('〔批注所指原文〕','原句 · ').replaceAll('〔原文前后〕','上下文 · ');
+     quote.append(label,text);el.replaceChildren(quote,document.createTextNode(match[2]));
+   }
+   }else{el.innerHTML=markdownWithMath(message.content);citations(el);const tools=document.createElement('div');tools.className='answer-tools';const copy=document.createElement('a');copy.href='noteask://copy/'+index;copy.textContent='复制';copy.setAttribute('aria-label','复制这条回答');tools.appendChild(copy);
+   if(window.bookMode){for(const [name,label] of [['into','摘入笔记'],['retry','重答']]){
+     if(name==='retry'&&index!==messages.length-1)continue;
+     const a=document.createElement('a');a.href='noteask://'+name+'/'+index;a.textContent=label;tools.appendChild(a);
+   }}
+   el.appendChild(tools);}
+  }
+  const retry=el.querySelector('a[href^="noteask://retry/"]');if(retry)retry.hidden=busy||index!==messages.length-1;
+  desired.push(el);
+ }
+ renderedMessages.length=messages.length;
+ if(!desired.includes(thought))desired.push(thought);
+ if(busy){const text=window.progressLabel||(reasoning?'思考中':'正在阅读');if(waiting.textContent!==text)waiting.textContent=text;desired.push(waiting);}
+ // Preserve unchanged message nodes, including selection and inner scroll positions.
+ desired.forEach((node,index)=>{if(container.children[index]!==node)container.insertBefore(node,container.children[index]||null);});
+ while(container.children.length>desired.length)container.lastElementChild.remove();
+ thought.hidden=!reasoning;if(thoughtText.textContent!==reasoning)thoughtText.textContent=reasoning;thought.open=open;
+ thoughtText.scrollTop=followThought?thoughtText.scrollHeight:thoughtScroll;
+ if(nearBottom)window.scrollTo(0,document.documentElement.scrollHeight);
+};
+window.renderChat([],"",false);
+</script></body></html>

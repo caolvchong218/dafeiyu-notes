@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/jm_widget_action"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:paddingBottom="4dp"
+    android:background="@drawable/jm_widget_background"
+    android:contentDescription="@string/jm_widget_name">
+    <FrameLayout
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:importantForAccessibility="noHideDescendants">
+        <ImageView
+            android:id="@+id/jm_widget_portrait"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@mipmap/ic_launcher"
+            android:scaleType="fitCenter"
+            android:contentDescription="@null" />
+        <ImageView
+            android:id="@+id/jm_widget_badge"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="bottom|end"
+            android:src="@drawable/jm_widget_start"
+            android:contentDescription="@null" />
+    </FrameLayout>
+    <TextView
+        android:id="@+id/jm_widget_state"
+        android:layout_width="match_parent"
+        android:layout_height="21dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="9sp"
+        android:autoSizeMaxTextSize="14sp"
+        android:autoSizeStepGranularity="1sp"
+        android:shadowColor="#990D213A"
+        android:shadowRadius="4"
+        android:shadowDy="2"
+        android:text="@string/jm_widget_name"
+        android:textColor="#FFFFFF" />
+</LinearLayout>

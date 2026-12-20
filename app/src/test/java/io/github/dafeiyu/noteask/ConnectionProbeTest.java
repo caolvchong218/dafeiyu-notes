@@ -1,0 +1,11 @@
+package io.github.dafeiyu.noteask;
+import org.junit.Test;
+import static org.junit.Assert.*;
+public class ConnectionProbeTest {
+    @Test public void identifiesCertificateDateFailureThroughNestedCauses(){javax.net.ssl.SSLHandshakeException e=new javax.net.ssl.SSLHandshakeException("private error detail");e.initCause(new java.security.cert.CertificateException(new java.security.cert.CertificateExpiredException()));String message=ConnectionProbe.tlsFailure(e);assertTrue(message.contains("有效期"));assertFalse(message.contains("private error detail"));}
+    @Test public void separatesConnectionAbortFromCertificateTrustFailure(){javax.net.ssl.SSLHandshakeException e=new javax.net.ssl.SSLHandshakeException("");e.initCause(new java.io.EOFException());assertTrue(ConnectionProbe.tlsFailure(e).contains("连接被中断"));javax.net.ssl.SSLHandshakeException cert=new javax.net.ssl.SSLHandshakeException("");cert.initCause(new java.security.cert.CertPathValidatorException());assertTrue(ConnectionProbe.tlsFailure(cert).contains("系统信任"));}
+    @Test public void genericHandshakeDoesNotBlameVpnOrKey(){String message=ConnectionProbe.tlsFailure(new javax.net.ssl.SSLHandshakeException("secret must not be printed"));assertTrue(message.contains("不能确定"));assertTrue(message.contains("尚未完成 API 鉴权"));assertFalse(message.contains("secret"));}
+    @Test public void unauthenticatedResponseStillProvesNetworkReachability()throws Exception{assertTrue(ConnectionProbe.result(401,"","gpt-6.2-astra",false).contains("网络已连通"));assertTrue(ConnectionProbe.result(401,"","gpt-6.2-astra",false).contains("尚未填写"));assertTrue(ConnectionProbe.result(401,"","gpt-6.2-astra",true).contains("未通过"));}
+    @Test public void reportsModelVisibilitySeparatelyFromAuthentication()throws Exception{String body="{\"data\":[{\"id\":\"gpt-6-sol\"}]}";assertTrue(ConnectionProbe.result(200,body,"gpt-6-sol",true).contains("当前模型可见"));assertTrue(ConnectionProbe.result(200,body,"gpt-6.2-astra",true).contains("未出现在"));}
+    @Test public void neverCallsPortalHtmlSuccessfulApi()throws Exception{assertTrue(ConnectionProbe.result(302,"","x",false).contains("未跟随"));assertTrue(ConnectionProbe.result(200,"{}","x",false).contains("不是预期"));assertTrue(ConnectionProbe.result(403,"","x",true).contains("拒绝访问"));}
+}

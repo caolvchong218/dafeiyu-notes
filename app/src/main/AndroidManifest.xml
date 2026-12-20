@@ -1,0 +1,106 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- UsageStats is enabled by the user's Usage Access AppOp in Settings; no privileged grant is assumed. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <queries><package android:name="io.github.dafeiyu.whalenotes"/><package android:name="com.orion.notein"/><package android:name="com.tencent.mobileqq"/><package android:name="tv.danmaku.bili"/><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent></queries>
+    <permission android:name="${applicationId}.permission.PAIRED_NOTES" android:protectionLevel="signature"/>
+    <uses-permission android:name="${applicationId}.permission.PAIRED_NOTES"/>
+    <application android:name=".NoteAskApplication" android:label="${appLabel}" android:theme="@style/AppTheme" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
+        android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:supportsRtl="true" android:usesCleartextTraffic="false">
+        <provider android:name=".ReadingBridge" android:authorities="${applicationId}.paired" android:exported="true" android:enabled="${fileIntakeEnabled}" android:permission="${applicationId}.permission.PAIRED_NOTES"/>
+        <activity android:name=".SettingsActivity" android:exported="true" android:clearTaskOnLaunch="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
+        <activity android:name=".HomeActivity" android:exported="false" android:clearTaskOnLaunch="true" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".BackgroundControlActivity" android:exported="true" android:excludeFromRecents="true" android:label="阅读助手">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+        </activity>
+        <receiver android:name=".BackgroundActionReceiver" android:exported="false" />
+        <receiver android:name=".JmWidget" android:label="大肥鱼 · 资源监测" android:enabled="false" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/jm_widget_info" />
+        </receiver>
+        <activity android:name=".JmActivity" android:enabled="${fileIntakeEnabled}" android:exported="false" android:excludeFromRecents="true" android:label="资源中心" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".JmLookupActivity" android:enabled="${fileIntakeEnabled}" android:exported="false" android:excludeFromRecents="true" android:label="资源搜索" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".JmCheckActivity" android:enabled="${fileIntakeEnabled}" android:exported="false" android:excludeFromRecents="true" android:label="站点检测"/>
+        <activity android:name=".JmReader" android:enabled="${fileIntakeEnabled}" android:exported="false" android:excludeFromRecents="true" android:label="本地阅读"/>
+        <service android:name=".JmJob" android:enabled="${fileIntakeEnabled}" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <provider android:name=".JmDocuments" android:authorities="${applicationId}.resourcepicker"
+            android:enabled="${fileIntakeEnabled}" android:exported="true"
+            android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS"
+            android:label="伴读待导入">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
+        <activity android:name=".RootlessInboxActivity" android:enabled="false" android:exported="false" android:excludeFromRecents="true" android:label="QQ 本地自动导入"/>
+        <activity android:name=".RootlessStartActivity" android:enabled="false" android:exported="false" android:excludeFromRecents="true" android:label="启动文件导入"/>
+        <service android:name=".RootlessQqNotifications" android:enabled="false" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:label="大肥鱼伴读 · QQ 文件通知">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
+        <service android:name=".BackgroundTileService" android:exported="true" android:label="阅读助手" android:icon="@drawable/ic_noteask" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+        </service>
+        <activity android:name=".FileInboxActivity" android:enabled="${fileIntakeEnabled}" android:exported="true" android:excludeFromRecents="true" android:label="大肥鱼文件接收">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/><data android:mimeType="application/pdf"/><data android:mimeType="application/msword"/>
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>
+                <data android:mimeType="application/vnd.ms-powerpoint"/><data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation"/>
+                <data android:mimeType="application/octet-stream"/><data android:mimeType="application/x-pdf"/>
+                <data android:mimeType="application/vnd.ms-excel"/><data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
+                <data android:mimeType="application/epub+zip"/><data android:mimeType="application/caj"/><data android:mimeType="application/x-caj"/>
+                <data android:mimeType="text/plain"/><data android:mimeType="text/csv"/><data android:mimeType="text/markdown"/>
+            </intent-filter>
+        </activity>
+        <activity-alias android:name=".InboxReceiveActivity" android:enabled="${fileIntakeEnabled}" android:targetActivity=".FileInboxActivity" android:exported="true" android:label="大肥鱼文件接收">
+            <intent-filter tools:ignore="AppLinkUrlError">
+                <action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/>
+                <!-- QQ checks candidates with a file URI before granting a content URI.
+                     The receiver accepts only the granted content URI, never arbitrary file paths. -->
+                <!-- A MIME-only filter also matches content and file schemes. QQ probes without data. -->
+                <data android:mimeType="application/pdf"/><data android:mimeType="image/*"/><data android:mimeType="application/msword"/>
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>
+                <data android:mimeType="application/vnd.ms-powerpoint"/><data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation"/>
+                <data android:mimeType="application/octet-stream"/><data android:mimeType="application/x-pdf"/>
+                <data android:mimeType="application/vnd.ms-excel"/><data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
+                <data android:mimeType="application/epub+zip"/><data android:mimeType="application/caj"/><data android:mimeType="application/x-caj"/>
+                <data android:mimeType="text/plain"/><data android:mimeType="text/csv"/><data android:mimeType="text/markdown"/>
+            </intent-filter>
+        </activity-alias>
+        <provider android:name=".InboxProvider" android:authorities="${applicationId}.inbox" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/inbox_paths"/>
+        </provider>
+        <activity android:name=".ChatActivity" android:exported="true" android:theme="@style/ChatTheme"
+            android:launchMode="singleTask" android:taskAffinity="${applicationId}.chat"
+            android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter android:label="问 DS"><action android:name="android.intent.action.PROCESS_TEXT" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/><action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/><data android:mimeType="application/pdf"/>
+                <data android:mimeType="text/plain"/><data android:mimeType="text/markdown"/><data android:mimeType="text/csv"/><data android:mimeType="application/json"/>
+                <data android:mimeType="application/msword"/><data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>
+                <data android:mimeType="application/vnd.ms-powerpoint"/><data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation"/>
+            </intent-filter>
+        </activity>
+        <receiver android:name=".RecoveryReceiver" android:exported="false" />
+        <service android:name=".BubbleService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled floating button to open a note question window" />
+        </service>
+        <service android:name=".NoteinAccessService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true" android:label="大肥鱼伴读 · Notein 文档关联">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/notein_access"/>
+        </service>
+        <receiver android:name=".BootReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+        </receiver>
+    </application>
+</manifest>
