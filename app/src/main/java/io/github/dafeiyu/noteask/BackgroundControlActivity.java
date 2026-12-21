@@ -50,7 +50,8 @@ public final class BackgroundControlActivity extends AppCompatActivity {
         var foot=Ui.row(this);page.addView(foot);
         if(!BuildConfig.PHONE_EDITION)foot.addView(Palette.action(this,"手动接收文件",v->startActivity(new Intent(this,FileInboxActivity.class))));
         foot.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
-        foot.addView(Palette.action(this,"回到桌面",v->{
+        foot.addView(Palette.action(this,BuildConfig.NOTES_EDITION?"返回":"回到桌面",v->{
+            if(BuildConfig.NOTES_EDITION){finish();return;}
             BackgroundControl.hideOwnCards(this);startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME));finish();
         }));
     }
@@ -70,14 +71,14 @@ public final class BackgroundControlActivity extends AppCompatActivity {
         else{
             if(BuildConfig.PHONE_EDITION)new Config(this).p.edit().putBoolean("assistantEnabled",true).apply();
             BackgroundControl.start(this);
-            if(BuildConfig.PHONE_EDITION&&!Settings.canDrawOverlays(this))requestOverlay();
+            if((BuildConfig.PHONE_EDITION||BuildConfig.NOTES_EDITION)&&BackgroundControl.floating(this)&&!Settings.canDrawOverlays(this))requestOverlay();
         }
         updateNow();
     }
     private void updateNow(){handler.removeCallbacks(refresh);refresh.run();handler.postDelayed(refresh,1200);}
     @Override protected void onResume(){
         super.onResume();BubbleService.external(true);
-        if(BuildConfig.PHONE_EDITION)BubbleService.ensure(this);
+        if(BuildConfig.PHONE_EDITION||BuildConfig.NOTES_EDITION)BubbleService.ensure(this);
         updateNow();
     }
     @Override protected void onPause(){handler.removeCallbacks(refresh);BubbleService.external(false);super.onPause();}

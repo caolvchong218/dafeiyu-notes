@@ -315,10 +315,8 @@ final class DeskAi {
         var actions=ui.menu("本篇对话")
             .option(ui.conversationOnly?"book-open":"maximize-2",ui.conversationOnly?"回到原文":"全屏对话",()->{if(ui.conversationOnly)ui.returnToPage();else ui.expandConversation();})
             .option("history","切换文档对话",ui::chooseConversation);
-        if(ui.conversationOnly&&ReadingBridge.installed(ui,ReadingBridge.COMPANION)){
-            actions.option("message-circle","伴读首页",()->openCompanion("home"))
-                .option("download","本地下载",()->openCompanion("downloads"));
-        }
+        actions.option("message-circle","独立对话",()->openCompanion("home"));
+        if(ui.conversationOnly)actions.option("download","本地下载",()->openCompanion("downloads"));
         actions.option("book-open","阅读范围",this::scopeOptions)
             .option("settings-2","模型与连接",this::modelSettings)
             .option("a-large-small","回答字号",()->{var m=ui.menu("回答字号");for(int size:new int[]{90,100,110,120,135})m.option("type",size+"%",()->{
@@ -330,7 +328,8 @@ final class DeskAi {
     }
     void openCompanion(String page){
         save();ui.hideKeyboard();
-        if(!ReadingBridge.showCompanion(ui,page))ui.info("请检查大肥鱼伴读是否已安装");
+        if("downloads".equals(page)){JmActivity.openDownloads(ui);return;}
+        ui.startActivity(new Intent(ui,HomeActivity.class));
     }
     void restore(){
         var trash=ui.getSharedPreferences("conversation_trash",0);var m=ui.menu("对话回收站");int n=0;

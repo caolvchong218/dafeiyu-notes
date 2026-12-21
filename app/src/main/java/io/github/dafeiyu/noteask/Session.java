@@ -13,7 +13,8 @@ final class Session {
     private static final ExecutorService executor=Executors.newFixedThreadPool(4);
     static synchronized Session get(Context context) {
         var p=new Config(context).p;
-        return forDocument(context,p.getString("activeDocument",p.getString("noteinTitle","未关联文档")));
+        String title=p.getString("activeDocument",p.getString("noteinTitle",HomeThreads.DEFAULT));
+        return forDocument(context,HomeThreads.visible(title)?title:HomeThreads.DEFAULT);
     }
     static synchronized Session forDocument(Context context,String title) {
         String name=DocumentThreads.title(title),key=DocumentThreads.key(name);
@@ -26,7 +27,7 @@ final class Session {
         }
         return session;
     }
-    static void selectDocument(Context context,String title){var p=new Config(context).p;String name=DocumentThreads.title(title);if(!name.equals(p.getString("activeDocument",""))){p.edit().putString("activeDocument",name).apply();DocumentCatalog.remember(context,name);}}
+    static void selectDocument(Context context,String title){var p=new Config(context).p;String name=DocumentThreads.title(title);if(HomeThreads.visible(name)&&!name.equals(p.getString("activeDocument",""))){p.edit().putString("activeDocument",name).apply();DocumentCatalog.remember(context,name);}}
     final Context context;
     final String documentTitle,storageKey;
     final java.util.ArrayList<String> excerpts=new java.util.ArrayList<>();
@@ -159,7 +160,7 @@ final class Session {
         } catch (Exception e) { status = e instanceof IllegalArgumentException ? e.getMessage() : "无法读取配置，请重新保存 API 设置。"; changed(); return; }
         answer = ""; reasoning = ""; pendingQuestion = user; busy = true; status = "正在连接 " + config.model() + "…";
         DocumentCatalog.revive(context,documentTitle);
-        if(!BuildConfig.NOTES_EDITION)HomeThreads.firstMessage(context,documentTitle,question.isBlank()?(combined.isBlank()?"附件问答":combined):question);
+        HomeThreads.firstMessage(context,documentTitle,question.isBlank()?(combined.isBlank()?"附件问答":combined):question);
         sourceDraft = excerpt; questionDraft = question;sentDraft=question; save(); changed();
         client = new ApiClient(); final ApiClient call = client;
         executor.execute(() -> {

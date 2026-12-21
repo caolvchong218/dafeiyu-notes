@@ -11,7 +11,7 @@ import java.util.ArrayList;
 final class CurrentDocument {
     static final class Candidate{Uri uri;String name;long modified,size;String digest="";File local;}
     static Candidate migrated(Context c,String title){
-        if(BuildConfig.NOTES_EDITION||BuildConfig.PHONE_EDITION||ProfileIntake.user()!=0||!ReadingBridge.installed(c,ReadingBridge.NOTES))return null;
+        if(BuildConfig.PHONE_EDITION||ProfileIntake.user()!=0||!ReadingBridge.installed(c,ReadingBridge.NOTES))return null;
         try{
             Uri provider=Uri.parse("content://"+ReadingBridge.NOTES+".original");
             var result=c.getContentResolver().call(provider,"match",title,null);if(result==null)return null;

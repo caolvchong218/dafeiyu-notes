@@ -31,12 +31,13 @@ public final class NoteinAccessService extends AccessibilityService {
         NoteinAccessService s=active.get();if(s==null)return;
         var info=s.getServiceInfo();if(info==null)return;
         boolean reading=BackgroundControl.enabled(s);
-        boolean intake=reading&&RootlessInboxStore.enabled(s);
+        boolean documents=reading&&BackgroundControl.followsDocuments(s);
+        boolean intake=reading&&!BuildConfig.NOTES_EDITION&&RootlessInboxStore.enabled(s);
         boolean task=s.delivery!=null&&s.delivery.watching();
-        info.eventTypes=(reading?EVENTS:0)|(task?AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED|AccessibilityEvent.TYPE_WINDOWS_CHANGED:0)
+        info.eventTypes=(documents||s.quickOpen!=null?EVENTS:0)|(task?AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED|AccessibilityEvent.TYPE_WINDOWS_CHANGED:0)
                 |((task||intake)?AccessibilityEvent.TYPE_TOUCH_INTERACTION_START:0);
         info.notificationTimeout=task?60:s.quickOpen==null?500:s.quickOpen.trackingPreview()?0:120;
-        info.packageNames=intake||task?null:s.quickOpen==null?new String[]{NoteinLink.NOTEIN}:
+        info.packageNames=intake||task?null:s.quickOpen==null?new String[]{NoteinLink.NOTEIN}:!documents?new String[]{QqFileQuickOpen.QQ}:
             new String[]{NoteinLink.NOTEIN,QqFileQuickOpen.QQ};
         s.setServiceInfo(info);
     }
@@ -45,7 +46,7 @@ public final class NoteinAccessService extends AccessibilityService {
     }
     static void resourcesChanged(){
         NoteinAccessService s=active.get();if(s==null)return;
-        if(JmInbox.enabled(s)||BiliApp.peek()!=null){
+        if(!BuildConfig.NOTES_EDITION&&(JmInbox.enabled(s)||BiliApp.peek()!=null)){
             if(s.delivery==null)s.delivery=new JmDelivery(s);
             s.delivery.wake();
         }else if(s.delivery!=null){s.delivery.close();s.delivery=null;}
@@ -54,11 +55,12 @@ public final class NoteinAccessService extends AccessibilityService {
     static void rootlessChanged(){backgroundChanged();}
     static void backgroundChanged(){NoteinAccessService s=active.get();if(s!=null){
         if(s.quickOpen!=null)s.quickOpen.close();
-        s.quickOpen=QqFileQuickOpen.enabled(s)?new QqFileQuickOpen(s):null;
-        if(BackgroundControl.enabled(s))ProfileIntake.start(s);else ProfileIntake.stop();
+        s.quickOpen=QqFileQuickOpen.enabled(s)&&(!BuildConfig.NOTES_EDITION||QqFileQuickOpen.supported(s))?new QqFileQuickOpen(s):null;
+        if(!BuildConfig.NOTES_EDITION&&BackgroundControl.enabled(s))ProfileIntake.start(s);else ProfileIntake.stop();
         s.handler.removeCallbacksAndMessages(null);s.selectionMonitor=false;resourcesChanged();
-        if(RootlessInboxStore.enabled(s)&&BackgroundControl.enabled(s)){if(s.rootless==null)s.rootless=new RootlessAutomator(s);}else{RootlessAutomator.shutdown();s.rootless=null;}
-        if(BackgroundControl.enabled(s))s.handler.post(s.observe);else{s.hideSelectionTools();s.captureSession=null;}
+        if(!BuildConfig.NOTES_EDITION&&RootlessInboxStore.enabled(s)&&BackgroundControl.enabled(s)){if(s.rootless==null)s.rootless=new RootlessAutomator(s);}else{RootlessAutomator.shutdown();s.rootless=null;}
+        if(!BackgroundControl.enabled(s)||!BackgroundControl.followsDocuments(s)){s.hideSelectionTools();s.captureSession=null;}
+        if(BackgroundControl.enabled(s)&&(s.quickOpen!=null||BackgroundControl.followsDocuments(s)))s.handler.post(s.observe);
     }}
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable observe=new Runnable(){@Override public void run(){
@@ -88,7 +90,7 @@ public final class NoteinAccessService extends AccessibilityService {
         if(!BackgroundControl.enabled(this))return;
         if(rootless!=null)rootless.event(e);
         if(quickOpen!=null)quickOpen.event(e);
-        if(NoteinLink.NOTEIN.contentEquals(e.getPackageName()==null?"":e.getPackageName())){
+        if(BackgroundControl.followsDocuments(this)&&NoteinLink.NOTEIN.contentEquals(e.getPackageName()==null?"":e.getPackageName())){
             noteinWindowId=e.getWindowId();
             String title=readTitle();if(title!=null){BubbleService.documentChanged(this,title);selectionDocument=title;}else BubbleService.ensure(this);
             updateSelectionTools();
@@ -101,19 +103,19 @@ public final class NoteinAccessService extends AccessibilityService {
             &&(window.getId()==noteinWindowId||(!noteinWindowTitle.isEmpty()&&noteinWindowTitle.contentEquals(window.getTitle()==null?"":window.getTitle())));
     }
     private AccessibilityNodeInfo activeNoteinRoot(){
-        if(!BackgroundControl.enabled(this))return null;
+        if(!BackgroundControl.enabled(this)||!BackgroundControl.followsDocuments(this))return null;
         for(var window:getWindows())if(window.isActive()&&isNoteinWindow(window)){
             AccessibilityNodeInfo candidate=window.getRoot();if(candidate!=null&&NoteinLink.NOTEIN.contentEquals(candidate.getPackageName()==null?"":candidate.getPackageName()))return candidate;
         }return null;
     }
     private AccessibilityNodeInfo noteinRoot(){
-        if(!BackgroundControl.enabled(this))return null;
+        if(!BackgroundControl.enabled(this)||!BackgroundControl.followsDocuments(this))return null;
         for(var window:getWindows())if(isNoteinWindow(window)){
             AccessibilityNodeInfo candidate=window.getRoot();if(candidate!=null&&NoteinLink.NOTEIN.contentEquals(candidate.getPackageName()==null?"":candidate.getPackageName()))return candidate;
         }return null;
     }
     private String readTitle(){
-        if(!BackgroundControl.enabled(this))return null;
+        if(!BackgroundControl.enabled(this)||!BackgroundControl.followsDocuments(this))return null;
         for(var window:getWindows()){
         if(!isNoteinWindow(window))continue;
         AccessibilityNodeInfo root=window.getRoot();
@@ -147,7 +149,7 @@ public final class NoteinAccessService extends AccessibilityService {
         for(int i=0;i<node.getChildCount();i++){AccessibilityNodeInfo found=findCopy(node.getChild(i));if(found!=null)return found;}return null;
     }
     private void updateSelectionTools(){
-        if(!new Config(this).p.getBoolean("assistantEnabled",true)){hideSelectionTools();return;}
+        if(!BackgroundControl.floating(this)){hideSelectionTools();return;}
         copyAction=findCopy(noteinRoot());
         if(copyAction==null)for(var window:getWindows())if(isNoteinWindow(window)){AccessibilityNodeInfo root=window.getRoot();if(root!=null&&NoteinLink.NOTEIN.contentEquals(root.getPackageName()==null?"":root.getPackageName())){copyAction=findCopy(root);if(copyAction!=null)break;}}
         if(copyAction==null){hideSelectionTools();return;}

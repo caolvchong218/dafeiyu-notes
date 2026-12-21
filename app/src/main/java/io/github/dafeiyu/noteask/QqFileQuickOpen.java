@@ -75,21 +75,22 @@ final class QqFileQuickOpen {
     private static final String TAG="WhaleShare";
     QqFileQuickOpen(NoteinAccessService s){service=s;wm=s.getSystemService(WindowManager.class);}
     static boolean enabled(Context c){
-        return !BuildConfig.PHONE_EDITION&&!BuildConfig.NOTES_EDITION&&BackgroundControl.enabled(c)
-            &&new Config(c).p.getBoolean(SETTING,"HUAWEI".equalsIgnoreCase(android.os.Build.MANUFACTURER));
+        return !BuildConfig.PHONE_EDITION&&BackgroundControl.enabled(c)
+            &&new Config(c).p.getBoolean(SETTING,!BuildConfig.NOTES_EDITION&&"HUAWEI".equalsIgnoreCase(android.os.Build.MANUFACTURER));
     }
     private static String str(CharSequence s){return s==null?"":s.toString();}
     private static String clean(CharSequence s){return str(s).replaceAll("\\s+","").replace("\u200b","");}
     private static boolean isPdf(String s){
         return s.length()>4&&s.length()<=255&&s.toLowerCase(Locale.ROOT).endsWith(".pdf")&&!s.contains("/");
     }
+    static boolean supported(Context c){
+        try{
+            return "HUAWEI".equalsIgnoreCase(android.os.Build.MANUFACTURER)
+                &&c.getPackageManager().getPackageInfo(QQ,0).getLongVersionCode()==17260;
+        }catch(Exception ex){return false;}
+    }
     private boolean platform(){
-        if(version<0){
-            try{
-                long qq=service.getPackageManager().getPackageInfo(QQ,0).getLongVersionCode();
-                version="HUAWEI".equalsIgnoreCase(android.os.Build.MANUFACTURER)&&qq==17260?1:0;
-            }catch(Exception ex){version=0;}
-        }
+        if(version<0)version=supported(service)?1:0;
         return version==1;
     }
     private static AccessibilityNodeInfo view(AccessibilityNodeInfo root,String id){
@@ -283,7 +284,8 @@ final class QqFileQuickOpen {
                     if(stem.equals(str(n.getText()))||selected.equals(str(n.getText())))matches=true;
                 if(matches&&open(exact(r,"分享"))){state(CHOOSER,380);return;}
             }else if((stage==CHOOSER||stage==APPS)&&SHARE.equals(pkg)){
-                boolean direct=ReadingBridge.newTarget(service);
+                // The unified app routes both destinations from its own share entry.
+                boolean direct=BuildConfig.NOTES_EDITION||ReadingBridge.newTarget(service);
                 String dest=direct?"大肥鱼笔记":"大肥鱼伴读";
                 var target=exact(r,dest);
                 if(target==null&&!direct)target=exact(r,"大肥鱼文件接收");

@@ -15,7 +15,8 @@ import com.google.android.material.switchmaterial.SwitchMaterial;
 
 public final class SettingsActivity extends AppCompatActivity {
     private EditText base, model, token, prompt;
-    private SwitchMaterial linkNotein;
+    private SwitchMaterial linkNotein,overlayToggle;
+    private boolean refreshing;
     private Spinner providerPicker,modelPicker,effortPicker;
     private String selectedProvider;
     private String[] modelIds,effortIds;
@@ -31,7 +32,7 @@ public final class SettingsActivity extends AppCompatActivity {
     private boolean compact;
     private TextView connectionResult;
     private final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newSingleThreadExecutor();
-    private TextView permission,usagePermission,documentPermission;
+    private TextView permission,usagePermission,documentPermission,assistantState;
     private Config config;
     @Override public void onCreate(Bundle state) {
         night=FishTheme.dark(this);if(night)setTheme(R.style.FishNight);
@@ -86,35 +87,66 @@ public final class SettingsActivity extends AppCompatActivity {
         selectedProvider=ApiPresets.provider(config.base());providerPicker.setSelection(java.util.Arrays.asList(ApiPresets.PROVIDERS).indexOf(selectedProvider));loadProvider(selectedProvider);
         providerPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){String next=ApiPresets.PROVIDERS[pos];if(next.equals(selectedProvider))return;if(!saveProfile(false,false)){providerPicker.setSelection(java.util.Arrays.asList(ApiPresets.PROVIDERS).indexOf(selectedProvider));return;}selectedProvider=next;loadProvider(next);connectionResult.setVisibility(View.GONE);}});
         modelPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(loading)return;if(pos<modelIds.length){String picked=modelIds[pos];boolean changed=!picked.equals(model.getText().toString());model.setText(picked);model.setVisibility(View.GONE);if(changed)loadEfforts(picked,ApiPresets.defaultEffort(picked));}else{model.setVisibility(View.VISIBLE);loadEfforts(model.getText().toString(),"default");}}});
-        if(BuildConfig.NOTES_EDITION){
+        if(BuildConfig.NOTES_EDITION&&!getIntent().getBooleanExtra("settings",false)){
             tabs.setVisibility(View.GONE);heading.setText("模型与连接");back.setContentDescription("返回");
             setContentView(page);Ui.phoneInsets(this,page);return;
         }
-        LinearLayout companion=card(reading,"阅读助手","");
+        LinearLayout companion=card(reading,"阅读助手",BuildConfig.NOTES_EDITION&&ReadingBridge.installed(this,ReadingBridge.COMPANION)
+            ?"已安装独立伴读。悬浮窗和 QQ 导入按钮建议只在一个应用里开启。":"");
         android.widget.TextView theme=label("外观   ·   "+FishTheme.title(FishTheme.mode(this)),14);
         theme.setMinimumHeight(dp(50));theme.setOnClickListener(v->{
             new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("外观").setItems(new String[]{"日间模式","夜间模式","跟随系统"},(d,which)->{
                 FishTheme.set(this,new String[]{"day","night","system"}[which]);getIntent().putExtra("readingTab",true);BubbleService.closePanel();recreate();
             }).show();
         });companion.addView(theme,new LinearLayout.LayoutParams(-1,-2));
-        companion.addView(Ui.button(this,"阅读助手开关与状态",v->startActivity(new Intent(this,BackgroundControlActivity.class))));
-        SwitchMaterial enabled=switchRow(companion,"启用悬浮助手",config.p.getBoolean("assistantEnabled",true));enabled.setOnCheckedChangeListener((v,on)->{config.p.edit().putBoolean("assistantEnabled",on).apply();if(on)BubbleService.ensure(this);else stopService(new Intent(this,BubbleService.class));});
-        linkNotein=switchRow(companion,"随 Notein 自动显示与隐藏",config.p.getBoolean("linkNotein",true));linkNotein.setOnCheckedChangeListener((v,on)->config.p.edit().putBoolean("linkNotein",on).apply());
-        var open=Ui.button(this,"打开问答小窗",v->{if(!Settings.canDrawOverlays(this)){Toast.makeText(this,"请先开启悬浮窗权限",Toast.LENGTH_SHORT).show();return;}startActivity(new Intent(this,ChatActivity.class));});secondary(open);open.setMinHeight(dp(48));companion.addView(open,new LinearLayout.LayoutParams(-1,-2));
+        assistantState=Ui.button(this,"阅读助手开关与状态",v->startActivity(new Intent(this,BackgroundControlActivity.class)));
+        companion.addView(assistantState);
+        overlayToggle=switchRow(companion,"启用悬浮助手",BackgroundControl.floating(this));
+        overlayToggle.setOnCheckedChangeListener((v,on)->{
+            if(refreshing)return;
+            config.p.edit().putBoolean("assistantEnabled",on).apply();
+            if(BuildConfig.NOTES_EDITION){
+                BackgroundControl.featureChanged(this,on);linkNotein.setEnabled(on);updateAssistantState();
+                if(on&&!Settings.canDrawOverlays(this))requestOverlay();
+            }else if(on)BubbleService.ensure(this);else stopService(new Intent(this,BubbleService.class));
+        });
+        linkNotein=switchRow(companion,"随 Notein 自动显示与隐藏",config.p.getBoolean("linkNotein",!BuildConfig.NOTES_EDITION));
+        linkNotein.setOnCheckedChangeListener((v,on)->{
+            config.p.edit().putBoolean("linkNotein",on).apply();
+            if(BuildConfig.NOTES_EDITION&&on&&!NoteinLink.permitted(this))startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+        });
+        var open=Ui.button(this,"打开问答小窗",v->{
+            if(BuildConfig.NOTES_EDITION){
+                if(!overlayToggle.isChecked()){overlayToggle.setChecked(true);if(!Settings.canDrawOverlays(this))return;}
+                if(!BackgroundControl.enabled(this)){BackgroundControl.start(this);updateAssistantState();}
+                if(!Settings.canDrawOverlays(this)){requestOverlay();return;}
+            }
+            if(!Settings.canDrawOverlays(this)){Toast.makeText(this,"请先开启悬浮窗权限",Toast.LENGTH_SHORT).show();return;}
+            startActivity(new Intent(this,ChatActivity.class));
+        });secondary(open);open.setMinHeight(dp(48));companion.addView(open,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout permissions=card(reading,"系统权限","");
-        permission=permissionRow(permissions,"悬浮窗",v->startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName()))));
+        permission=permissionRow(permissions,"悬浮窗",v->requestOverlay());
         usagePermission=permissionRow(permissions,"使用情况访问",v->startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
         accessPermission=permissionRow(permissions,"Notein 文档关联",v->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         LinearLayout documents=card(reading,"原件与导入","");
         documentPermission=label("",13);documentPermission.setTextColor(secondaryColor);documents.addView(documentPermission);
         var folder=Ui.button(this,"选择 PDF 文件夹",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents",BuildConfig.PHONE_EDITION?"primary:Download":"primary:Download/QQ"));startActivityForResult(i,31);});secondary(folder);folder.setMinHeight(dp(48));documents.addView(folder,new LinearLayout.LayoutParams(-1,-2));
-        SwitchMaterial autoDoc=switchRow(documents,BuildConfig.PHONE_EDITION?"自动关联原 PDF":"按问题智能读取原 PDF",config.p.getBoolean("autoDocument",!BuildConfig.PHONE_EDITION));autoDoc.setOnCheckedChangeListener((v,on)->config.p.edit().putBoolean("autoDocument",on).apply());
+        SwitchMaterial autoDoc=switchRow(documents,BuildConfig.NOTES_EDITION?"自动关联 Notein 原 PDF":BuildConfig.PHONE_EDITION?"自动关联原 PDF":"按问题智能读取原 PDF",config.p.getBoolean("autoDocument",!BuildConfig.PHONE_EDITION&&!BuildConfig.NOTES_EDITION));
+        autoDoc.setOnCheckedChangeListener((v,on)->{
+            config.p.edit().putBoolean("autoDocument",on).apply();
+            if(BuildConfig.NOTES_EDITION)updateAccessFeature(on);
+        });
         if(!BuildConfig.PHONE_EDITION){
             documents.addView(Ui.button(this,"文件接收与导入",v->startActivity(new Intent(this,FileInboxActivity.class))));
             if("HUAWEI".equalsIgnoreCase(android.os.Build.MANUFACTURER)){
-                SwitchMaterial quick=switchRow(documents,"QQ 预览里显示导入按钮",config.p.getBoolean(QqFileQuickOpen.SETTING,true));
+                SwitchMaterial quick=switchRow(documents,"QQ 预览里显示导入按钮",config.p.getBoolean(QqFileQuickOpen.SETTING,!BuildConfig.NOTES_EDITION));
+                if(BuildConfig.NOTES_EDITION&&!QqFileQuickOpen.supported(this)){
+                    quick.setEnabled(quick.isChecked());
+                    note(documents,"当前 QQ 版本不支持预览按钮，可用「其他应用打开」导入。");
+                }
                 quick.setOnCheckedChangeListener((v,on)->{
-                    config.p.edit().putBoolean(QqFileQuickOpen.SETTING,on).apply();NoteinAccessService.backgroundChanged();
+                    config.p.edit().putBoolean(QqFileQuickOpen.SETTING,on).apply();
+                    if(BuildConfig.NOTES_EDITION)updateAccessFeature(on);else NoteinAccessService.backgroundChanged();
                 });
             }
             if(ReadingBridge.installed(this,ReadingBridge.NOTES)){
@@ -125,9 +157,22 @@ public final class SettingsActivity extends AppCompatActivity {
             }
         }
 
-        TextView footer=Ui.label(this,"大肥鱼伴读 "+BuildConfig.VERSION_NAME,12);footer.setGravity(android.view.Gravity.CENTER);footer.setTextColor(secondaryColor);Ui.gap(root,16);root.addView(footer);setContentView(page);if(getIntent().getBooleanExtra("readingTab",false))readingTab.performClick();Ui.phoneInsets(this,page);
+        TextView footer=Ui.label(this,(BuildConfig.NOTES_EDITION?"大肥鱼笔记 · 伴读 ":"大肥鱼伴读 ")+BuildConfig.VERSION_NAME,12);
+        footer.setGravity(android.view.Gravity.CENTER);footer.setTextColor(secondaryColor);Ui.gap(root,16);root.addView(footer);setContentView(page);
+        if(getIntent().getBooleanExtra("readingTab",false)||getIntent().getBooleanExtra("reading",false))readingTab.performClick();
+        Ui.phoneInsets(this,page);
     }
     private TextView accessPermission;
+    private void requestOverlay(){
+        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));
+    }
+    private void updateAccessFeature(boolean on){
+        BackgroundControl.featureChanged(this,on);updateAssistantState();
+        if(on&&!NoteinAccessService.connected())startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+    }
+    private void updateAssistantState(){
+        assistantState.setText(BackgroundControl.enabled(this)?"阅读助手已开启 · 管理":"阅读助手已暂停 · 管理");
+    }
     private int dp(int n){return Ui.dp(this,n);}
     private TextView tab(String label){TextView v=label(label,14);v.setGravity(android.view.Gravity.CENTER);v.setMinimumHeight(dp(44));v.setPadding(dp(8),dp(8),dp(8),dp(8));return v;}
     private void tabState(TextView tab,boolean selected){tab.setTextColor(selected?accentColor:secondaryColor);tab.setTypeface(null,selected?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);tab.setBackground(Ui.bg(selected?surfaceColor:android.graphics.Color.TRANSPARENT,12,this));}
@@ -167,5 +212,18 @@ public final class SettingsActivity extends AppCompatActivity {
         try{getContentResolver().takePersistableUriPermission(data.getData(),Intent.FLAG_GRANT_READ_URI_PERMISSION);config.p.edit().putString("libraryTree",data.getData().toString()).apply();updateDocumentPermission();}
         catch(SecurityException e){Toast.makeText(this,"文件夹授权失败，请重新选择",Toast.LENGTH_LONG).show();}}}
     private void updateDocumentPermission(){if(documentPermission!=null)documentPermission.setText(config.p.getString("libraryTree","").isEmpty()?"尚未授权文件夹":"已授权 PDF 文件夹");if(accessPermission!=null)accessPermission.setText(NoteinAccessService.connected()?"已开启":"未开启");}
-    @Override protected void onResume(){super.onResume();if(permission!=null)permission.setText(Settings.canDrawOverlays(this)?"已开启":"未开启");if(usagePermission!=null)usagePermission.setText(NoteinLink.permitted(this)?"已开启 · 仅在本机判断前台应用":"未开启");updateDocumentPermission();}
+    @Override protected void onResume(){
+        super.onResume();
+        if(permission!=null)permission.setText(Settings.canDrawOverlays(this)?"已开启":"未开启");
+        if(usagePermission!=null)usagePermission.setText(NoteinLink.permitted(this)?"已开启 · 仅在本机判断前台应用":"未开启");
+        if(BuildConfig.NOTES_EDITION&&overlayToggle!=null){
+            updateAssistantState();
+            refreshing=true;
+            overlayToggle.setChecked(BackgroundControl.floating(this));
+            linkNotein.setEnabled(overlayToggle.isChecked());
+            refreshing=false;
+            BubbleService.ensure(this);
+        }
+        updateDocumentPermission();
+    }
 }

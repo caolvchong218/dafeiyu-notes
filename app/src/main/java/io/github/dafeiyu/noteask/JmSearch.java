@@ -22,7 +22,9 @@ import java.util.regex.Pattern;
 final class JmSearch {
     static final class Hit {
         final String id, title;
-        Hit(String id, String title) { this.id = id; this.title = title; }
+        final int pages;
+        Hit(String id, String title) { this(id, title, 0); }
+        Hit(String id, String title, int pages) { this.id = id; this.title = title; this.pages = pages; }
     }
     static final class Page {
         final List<Hit> hits;
@@ -81,7 +83,7 @@ final class JmSearch {
             String title = clean(row.optString("name", ""));
             if (!ID.matcher(id).matches() || title.isEmpty()) continue;
             validRows++;
-            out.putIfAbsent(id, new Hit(id, title));
+            add(out, new Hit(id, title, JmMeta.pages(row)));
         }
         if(rows.length()>0&&validRows==0)throw new IOException(INVALID);
         long total = data.optLong("total", -1);
@@ -89,7 +91,16 @@ final class JmSearch {
         return new Page(new ArrayList<>(out.values()), more);
     }
 
-    private static String clean(String value) {
+    private static void add(LinkedHashMap<String, Hit> out, Hit hit) {
+        Hit previous = out.putIfAbsent(hit.id, hit);
+        if (previous == null) return;
+        // Keep the original order and title, but upgrade a redirect or a missing total.
+        String title = previous.title.equals("JM" + hit.id) ? hit.title : previous.title;
+        int pages = previous.pages == 0 ? hit.pages : previous.pages;
+        if (pages != previous.pages || !title.equals(previous.title)) out.put(hit.id, new Hit(hit.id, title, pages));
+    }
+
+    static String clean(String value) {
         return SPACES.matcher(value).replaceAll(" ").trim();
     }
 
@@ -138,7 +149,7 @@ final class JmSearch {
         boolean more = false;
         for (Page page : variants) {
             more |= page.more;
-            for (Hit hit : page.hits) out.putIfAbsent(hit.id, hit);
+            for (Hit hit : page.hits) add(out, hit);
         }
         List<Hit> hits = new ArrayList<>(out.values());
         if (fuzzy && hits.size() > 1) {

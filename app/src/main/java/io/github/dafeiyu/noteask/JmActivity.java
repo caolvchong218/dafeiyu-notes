@@ -7,6 +7,7 @@ import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AlertDialog;
 import java.util.*;
 import java.util.concurrent.Executors;
 
@@ -14,8 +15,13 @@ import java.util.concurrent.Executors;
 public final class JmActivity extends AppCompatActivity {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService io=Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService catalog=Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService archiveLookups=Executors.newFixedThreadPool(2);
+    private final Set<String> inspected=new HashSet<>(),backfill=new HashSet<>(),checking=new HashSet<>();
+    private static final List<String> WATCH=List.of("jm_queue","jm_downloads_v1","destinations","jm_delivery",
+            JmSeries.PREF,JmHistory.PREF,JmDetails.PREF,JmFiling.PREF);
     private EditText number;
-    private TextView status,chapterSummary;
+    private TextView status,chapterSummary,clearAll,preview;
     private LinearLayout rows;
     private String last="";
     private int shown=16;
@@ -23,8 +29,16 @@ public final class JmActivity extends AppCompatActivity {
     private boolean watching;
     private final Runnable refresh=this::render;
     private final SharedPreferences.OnSharedPreferenceChangeListener changed=(p,key)->{
-        if(watching){if(p==JmSeries.prefs(this)){last="";summary();}main.removeCallbacks(refresh);main.postDelayed(refresh,80);}
+        if(watching){last="";if(p==JmSeries.prefs(this))summary();main.removeCallbacks(refresh);main.postDelayed(refresh,80);}
     };
+    static void openDownloads(Context c){
+        if(BuildConfig.NOTES_EDITION){c.startActivity(new Intent(c,JmActivity.class));return;}
+        try{
+            if(c.getPackageManager().getPackageInfo(ReadingBridge.COMPANION,0).getLongVersionCode()>=45
+                    &&ReadingBridge.showCompanion(c,"downloads"))return;
+        }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+        c.startActivity(new Intent(c,JmActivity.class));
+    }
     @Override protected void onCreate(Bundle state){
         if(FishTheme.dark(this))setTheme(R.style.FishNight);
         super.onCreate(state);
@@ -46,6 +60,7 @@ public final class JmActivity extends AppCompatActivity {
         number.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         number.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         var lp=new LinearLayout.LayoutParams(0,dp(51),1);lp.setMarginEnd(dp(10));line.addView(number,lp);
+        preview=Palette.action(this,"查页数",v->preview());line.addView(preview);
         line.addView(Palette.button(this,"下载 PDF",true,v->submit()),-2,dp(49));
         Ui.gap(box,9);
         status=Palette.text(this,"",14,Palette.BLUE,false);box.addView(status);status.setVisibility(View.GONE);
@@ -65,6 +80,8 @@ public final class JmActivity extends AppCompatActivity {
         settings.addView(chapterSummary,weight());summary();
         Ui.gap(page,18);
         var h=Ui.row(this);h.addView(Palette.text(this,"下载记录",16,Palette.TEXT,true),weight());
+        clearAll=Palette.action(this,"清空记录",v->confirmClear(JmHistory.rows(this),true));
+        h.addView(clearAll);
         h.addView(Palette.action(this,"网络检测",v->startActivity(new Intent(this,JmCheckActivity.class))));
         page.addView(h);Ui.gap(page,7);
         rows=Ui.column(this);page.addView(rows);
@@ -76,6 +93,74 @@ public final class JmActivity extends AppCompatActivity {
     private int dp(int n){return Ui.dp(this,n);}
     private static LinearLayout.LayoutParams weight(){return new LinearLayout.LayoutParams(0,-2,1);}
     private void say(String msg){if(!isFinishing()){status.setVisibility(View.VISIBLE);status.setText(msg);}}
+    private void preview(){
+        String id=JmInbox.code(number.getText().toString(),true);
+        if(id.isEmpty()){say("请输入 JM 编号");return;}
+        long ticket=++lastRequest;
+        preview.setEnabled(false);say("正在查询 JM"+id+"…");
+        var app=getApplicationContext();
+        catalog.execute(()->{
+            var series=JmSeries.read(app,id);
+            String owner=series==null?id:series.owner;
+            boolean offline=false;
+            try{
+                var meta=JmMeta.lookup(owner);
+                JmDetails.save(app,owner,meta.title,meta.pages);
+            }catch(Exception e){offline=true;}
+            var details=JmDetails.read(app,id,series);
+            String counts=details.counts(series!=null);
+            String result=(details.title.isEmpty()?"JM"+id:details.title)+"  ·  "+
+                    (counts.isEmpty()?"页数暂不可用":counts)+(offline?"  ·  查询失败":"");
+            main.post(()->{
+                if(isDestroyed()||isFinishing())return;
+                preview.setEnabled(true);
+                if(ticket!=lastRequest)return;
+                if(id.equals(JmInbox.code(number.getText().toString(),true)))say(result);
+                else status.setVisibility(View.GONE);
+            });
+        });
+    }
+    private void confirmClear(List<JmQueue.Row> rows,boolean all){
+        var snapshot=new ArrayList<JmQueue.Row>();
+        for(var row:rows)if(JmHistory.clearable(this,row))snapshot.add(row);
+        if(snapshot.isEmpty()){say("暂无可清除的记录");return;}
+        new AlertDialog.Builder(this).setTitle(all?"清空 "+snapshot.size()+" 条下载记录？":"移除这条下载记录？")
+            .setMessage("保留 PDF、笔记和章节目录，下载中的任务会继续。")
+            .setNegativeButton("取消",null).setPositiveButton(all?"清空":"移除",(dialog,which)->{
+                int count=JmHistory.clear(this,snapshot);
+                if(all)shown=16;
+                last="";render();
+                Toast.makeText(this,"已移除 "+count+" 条记录",Toast.LENGTH_SHORT).show();
+            }).show();
+    }
+    private void fill(String id,boolean manual){
+        if(!checking.add(id))return;
+        backfill.add(id);
+        var app=getApplicationContext();
+        (manual?catalog:archiveLookups).execute(()->{
+            boolean found=false;
+            try{
+                var meta=JmMeta.lookup(id);
+                if(Thread.currentThread().isInterrupted())return;
+                JmDetails.save(app,id,meta.title,meta.pages);
+                found=meta.pages>0||!meta.title.isEmpty();
+            }catch(Exception ignored){}
+            boolean ok=found;
+            main.post(()->{
+                if(isDestroyed()||isFinishing())return;
+                checking.remove(id);
+                if(manual&&!ok)say("JM"+id+" 暂时无法取得作品信息");
+                if(watching){last="";render();}
+            });
+        });
+    }
+    private void retryFiling(JmQueue.Row row){
+        var app=getApplicationContext();say("正在整理到「本子」…");
+        io.execute(()->{
+            boolean ok=JmFiling.file(app,row);
+            main.post(()->{if(!isDestroyed())say(ok?"已整理到笔记库":"暂时无法归档，请检查存储空间");});
+        });
+    }
     private void submit(){
         String id=JmInbox.code(number.getText().toString(),true);
         if(id.isEmpty()){say("请输入 1 至 12 位数字，可以带 JM 前缀");return;}
@@ -88,6 +173,7 @@ public final class JmActivity extends AppCompatActivity {
         say("正在核对 JM"+id+"…");
         io.execute(()->{
             boolean exists=JmSeries.ready(app,id);
+            if(exists&&JmHistory.restore(app,id))JmFiling.recover(app);
             String result=exists?"":JmQueue.add(app,id,false,true);
             JmQueue.Row task=exists?null:JmQueue.local(app,id);
             boolean accepted=exists||task!=null&&(JmQueue.WAIT.equals(task.state)||JmQueue.READY.equals(task.state));
@@ -126,10 +212,13 @@ public final class JmActivity extends AppCompatActivity {
         });
     }
     private void render(){
-        if(rows==null)return;List<JmQueue.Row> items=JmQueue.rows(this);
+        if(rows==null)return;List<JmQueue.Row> items=JmHistory.rows(this);
         main.removeCallbacks(refresh);
+        boolean canClear=items.stream().anyMatch(row->JmHistory.clearable(this,row));
+        clearAll.setEnabled(canClear);clearAll.setVisibility(canClear?View.VISIBLE:View.GONE);
         if(watching&&items.stream().anyMatch(r->JmQueue.WAIT.equals(r.state)))main.postDelayed(refresh,950);
         boolean toWhale=BuildConfig.NOTES_EDITION||ReadingBridge.newTarget(this);
+        boolean autoFile=JmFiling.enabled(this);
         StringBuilder signature=new StringBuilder("n="+shown+":"+toWhale);
         signature.append(':').append(items.size());
         for(int i=0;i<Math.min(shown,items.size());i++){
@@ -147,21 +236,43 @@ public final class JmActivity extends AppCompatActivity {
             JmQueue.Row row=items.get(i);String id=row.id;
             var card=Palette.card(this);rows.addView(card);Ui.gap(rows,12);
             var top=Ui.row(this);
-            top.addView(Palette.text(this,row.title(),17,Palette.TEXT,true),weight());
             JmSeries series=JmSeries.read(this,id);
+            JmDetails info=JmDetails.read(this,id,series);
+            String owner=series==null?id:series.owner;
+            boolean ready=JmQueue.READY.equals(row.state)&&JmQueue.pdf(this,id).isFile();
+            if(ready&&!row.sample()&&info.local==0&&inspected.add(id)){
+                var app=getApplicationContext();
+                io.execute(()->JmDetails.inspect(app,id));
+            }
+            if(watching&&ready&&!row.remote&&!row.sample()&&info.title.isEmpty()&&!backfill.contains(owner))fill(owner,false);
+            top.addView(Palette.text(this,info.title.isEmpty()?row.title():info.title,17,Palette.TEXT,true),weight());
             if(series!=null){
                 var chapters=Palette.action(this,JmChapters.label(series,id),v->JmChapters.show(this,series,id,
                     selected->JmChapters.request(this,selected,()->startActivity(new Intent(this,JmReader.class).putExtra("id",selected)))));
                 chapters.setContentDescription("章节目录");top.addView(chapters);
             }
-            if(series==null||getResources().getConfiguration().screenWidthDp>=585)top.addView(Palette.text(this,new java.text.SimpleDateFormat("MM/dd  HH:mm",Locale.CHINA).format(new Date(row.created)),12,Palette.SOFT,false));
+            if(JmHistory.clearable(this,row))top.addView(Palette.icon(this,"close","移除这条下载记录",Palette.SOFT,
+                    v->confirmClear(List.of(row),false)),dp(44),dp(44));
             card.addView(top);
+            String counts=info.counts(series!=null);
+            String date=new java.text.SimpleDateFormat("MM/dd  HH:mm",Locale.CHINA).format(new Date(row.created));
+            String caption=(info.title.isEmpty()?"":"JM"+id+"  ·  ")+(counts.isEmpty()?"":counts+"  ·  ")+date;
+            card.addView(Palette.text(this,caption,13,Palette.SOFT,false));
             var actions=Ui.row(this);
             String detail;
-            if(JmQueue.READY.equals(row.state)&&JmQueue.pdf(this,id).isFile()){
+            if(ready){
                 detail=JmDownloads.state(this,id);if(detail.isEmpty())detail="可在伴读中阅读";
                 actions.addView(Palette.action(this,"阅读",v->startActivity(new Intent(this,JmReader.class).putExtra("id",id))));
-                actions.addView(Palette.action(this,toWhale?"导入大肥鱼笔记":"导入 Notein",v->note(id)));
+                if(autoFile&&JmFiling.eligible(row)){
+                    if(JmFiling.filed(this,row)){
+                        detail+="  ·  笔记已整理";
+                        actions.addView(Palette.action(this,"在笔记中打开",v->note(id)));
+                    }
+                    else if(JmFiling.failed(this,row)){
+                        detail+="  ·  归档未完成";
+                        actions.addView(Palette.action(this,"重试归档",v->retryFiling(row)));
+                    }else detail+="  ·  正在归档";
+                }else actions.addView(Palette.action(this,toWhale?"导入大肥鱼笔记":"导入 Notein",v->note(id)));
                 actions.addView(Palette.action(this,"保存到下载",v->export(id)));
             }else if(JmQueue.WAIT.equals(row.state)){
                 detail=JmQueue.progress(row);if(detail.isEmpty())detail="等待下载";
@@ -169,6 +280,10 @@ public final class JmActivity extends AppCompatActivity {
             }else{
                 detail=row.note.isEmpty()?"任务未完成":row.note;
                 actions.addView(Palette.action(this,"重试",v->queue(id,false)));
+            }
+            if(!row.sample()&&(info.title.isEmpty()||info.pages==0)&&!JmQueue.WAIT.equals(row.state)){
+                var lookup=Palette.action(this,checking.contains(owner)?"查询中…":info.title.isEmpty()?"补全标题":"查页数",v->fill(owner,true));
+                lookup.setEnabled(!checking.contains(owner));actions.addView(lookup);
             }
             card.addView(Palette.text(this,detail,14,Palette.SOFT,false));
             var scroller=new HorizontalScrollView(this);scroller.setHorizontalScrollBarEnabled(false);
@@ -178,16 +293,16 @@ public final class JmActivity extends AppCompatActivity {
     }
     @Override protected void onResume(){
         super.onResume();if(rows==null)return;
-        watching=true;summary();
-        for(String key:List.of("jm_queue","jm_downloads_v1","destinations",JmSeries.PREF))
+        watching=true;last="";summary();
+        for(String key:WATCH)
             getSharedPreferences(key,0).registerOnSharedPreferenceChangeListener(changed);
-        JmJob.schedule(this);render();
+        JmJob.schedule(this);JmFiling.recover(this);render();
     }
     @Override protected void onPause(){
         watching=false;
-        for(String key:List.of("jm_queue","jm_downloads_v1","destinations",JmSeries.PREF))
+        for(String key:WATCH)
             getSharedPreferences(key,0).unregisterOnSharedPreferenceChangeListener(changed);
         main.removeCallbacks(refresh);super.onPause();
     }
-    @Override protected void onDestroy(){io.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){io.shutdown();catalog.shutdownNow();archiveLookups.shutdownNow();super.onDestroy();}
 }

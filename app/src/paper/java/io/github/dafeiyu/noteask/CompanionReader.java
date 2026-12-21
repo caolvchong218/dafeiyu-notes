@@ -17,7 +17,7 @@ final class CompanionReader {
     private static long updated;
     private static CompletableFuture<ReadIndex> prepared;
     private static boolean eligible(Session s){
-        if(BuildConfig.NOTES_EDITION||ProfileIntake.user()!=0||"未关联文档".equals(s.documentTitle))return false;
+        if(ProfileIntake.user()!=0||!HomeThreads.visible(s.documentTitle)||HomeThreads.standalone(s.documentTitle))return false;
         var cfg=new Config(s.context).p;
         return cfg.getBoolean("autoDocument",true)&&!DocumentCatalog.hidden(s.context,s.documentTitle)
             &&s.documentTitle.equals(cfg.getString("noteinTitle",""));

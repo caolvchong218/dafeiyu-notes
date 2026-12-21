@@ -59,7 +59,7 @@ final class OverlayChat {
     boolean isOpen(){return root!=null;}
     private int dp(float v){return Ui.dp(context,v);}
     void show(){
-        if(root!=null){external=false;root.setVisibility(View.VISIBLE);switchDocument(Session.get(context).documentTitle);return;}
+        if(root!=null){external=false;root.setVisibility(View.VISIBLE);switchDocument(home==null?Session.get(context).documentTitle:HomeThreads.current(context));return;}
         session=home==null?Session.get(context):Session.forDocument(context,HomeThreads.current(context));
         root=new LinearLayout(context){
             @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
@@ -137,7 +137,7 @@ final class OverlayChat {
         var box=Ui.bg(soft,22,context);box.setStroke(Math.max(1,dp(1)),night?0xff2d3748:0xffebeff5);
         editor.setBackground(box);editor.addView(question,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout compose=Ui.row(context);
-        compose.addView(new Symbol(context,"plus","添加图片、文件、原 PDF、当前页或选文",body,21,this::attachmentsMenu),new LinearLayout.LayoutParams(dp(44),dp(44)));
+        compose.addView(new Symbol(context,"plus",home!=null&&BuildConfig.NOTES_EDITION?"添加图片、文件、书库 PDF 或选文":"添加图片、文件、原 PDF、当前页或选文",body,21,this::attachmentsMenu),new LinearLayout.LayoutParams(dp(44),dp(44)));
         modelBadge=Ui.label(context,"",12);modelBadge.setTextColor(secondary);modelBadge.setSingleLine(true);modelBadge.setEllipsize(android.text.TextUtils.TruncateAt.END);modelBadge.setGravity(Gravity.CENTER_VERTICAL);modelBadge.setPadding(dp(4),0,dp(8),0);compose.addView(modelBadge,new LinearLayout.LayoutParams(0,dp(44),1));
         modelBadge.setOnClickListener(v->{if(home!=null)home.openSettings();else options(v);});
         send=icon("↑","发送问题",v->{
@@ -162,7 +162,7 @@ final class OverlayChat {
         TextView view=Ui.label(context,text,22);view.setTextColor(body);view.setGravity(Gravity.CENTER);view.setContentDescription(description);view.setOnClickListener(listener);return view;
     }
     void switchDocument(String document){
-        if(root==null)return;String name=DocumentThreads.title(document);if(session.documentTitle.equals(name))return;
+        if(root==null)return;String name=DocumentThreads.title(document);if(!HomeThreads.visible(name)||session.documentTitle.equals(name))return;
         saveDraft();if(session.listener==sessionChanged)session.listener=null;
         web.setAlpha(0);session=Session.forDocument(context,name);if(home==null)Session.selectDocument(context,name);else HomeThreads.remember(context,name);
         if(title!=null)title.setText(HomeThreads.display(context,name));restoreDraft();signature="";wasBusy=session.busy;session.listener=sessionChanged;update();render();autoAttach();
@@ -172,7 +172,7 @@ final class OverlayChat {
         saveDraft();releaseKeyboard();
         // A modal overlay can temporarily hide Notein from the accessibility tree.
         String noteinBeforePicker=NoteinAccessService.currentTitle();
-        java.util.List<String> titles=DocumentCatalog.titles(context);
+        java.util.List<String> titles=HomeThreads.titles(context);
         var builder=new androidx.appcompat.app.AlertDialog.Builder(context).setTitle("切换对话")
             .setNegativeButton("取消",null)
             .setPositiveButton("跟随当前 PDF",(d,w)->{
@@ -277,7 +277,14 @@ final class OverlayChat {
         });menu.show();
     }
     private void attachmentsMenu(View anchor){
-        PopupMenu menu=new PopupMenu(context,anchor);for(String s:new String[]{"图片","文件","当前文档原 PDF","截取当前页","从剪贴板暂存选文"})menu.getMenu().add(s);
+        PopupMenu menu=new PopupMenu(context,anchor);
+        menu.getMenu().add("图片");menu.getMenu().add("文件");
+        boolean local=home!=null&&BuildConfig.NOTES_EDITION;
+        if(local)menu.getMenu().add("从书库添加 PDF");
+        if(!local||!HomeThreads.standalone(session.documentTitle)){
+            menu.getMenu().add("当前文档原 PDF");menu.getMenu().add("截取当前页");
+        }
+        menu.getMenu().add("从剪贴板暂存选文");
         menu.setOnMenuItemClickListener(item->{
             if(session.busy||session.importing){toast("请等当前操作完成");return true;}
             String s=item.getTitle().toString();

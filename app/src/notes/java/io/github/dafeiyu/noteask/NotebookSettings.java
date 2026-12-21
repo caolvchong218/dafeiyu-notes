@@ -23,12 +23,14 @@ public final class NotebookSettings extends WhaleUi {
             var m=menu("阅读范围");for(String key:new String[]{"auto","current","selection","off"})m.option("book-open",scopeName(key),()->{
                 options.edit().putString("scope",key).apply();draw();});m.show();
         });
+        pref(ai,"panels-top-left","悬浮伴读与文件接收","Notein / QQ",()->startActivity(new Intent(this,SettingsActivity.class).putExtra("settings",true).putExtra("reading",true)));
         toggle(ai,"panel-right","打开文档时显示伴读","aiDefault",true);
         toggle(ai,"scan-text","提前识别邻近扫描页","warmOcr",true);
         if(ReadingBridge.installed(this,ReadingBridge.COMPANION)){
             pref(ai,"refresh-cw","从大肥鱼伴读同步模型","",()->confirm("同步模型设置？","替换当前服务商、模型、密钥和讲解偏好。","同步",()->work(()->ReadingBridge.sync(this),ok->{info(ok?"已同步":"伴读中尚未配置模型");draw();})));
         }
         var reading=section("阅读");
+        toggle(reading,"panels-top-left","退出时关闭所有标签页",DeskSession.CLOSE_ON_EXIT,false);
         String currentMode=FishTheme.mode(this);
         pref(reading,dark?"moon":"sun","外观",FishTheme.title(currentMode),()->{
             var picker=menu("外观");
@@ -57,8 +59,7 @@ public final class NotebookSettings extends WhaleUi {
         toggle(writing,"eraser","笔侧键临时擦除","barrel",true);
         toggle(writing,"ruler","停笔拉直线条","straighten",true);
         var files=section("导入与本地资料");
-        var dest=ReadingBridge.request(this,"destination",null);
-        boolean current=dest==null?ReadingBridge.prefer(this):dest.getBoolean(ReadingBridge.TARGET,true);
+        boolean current=ReadingBridge.prefer(this);
         pref(files,"file-input","QQ 和其他应用打开",current?"大肥鱼笔记":"Notein",()->menu("默认导入到")
                 .option("notebook-pen","大肥鱼笔记",()->setDestination(true))
                 .option("book-open","Notein 一键笔记",()->setDestination(false)).show());
@@ -74,8 +75,7 @@ public final class NotebookSettings extends WhaleUi {
     void license(){visit("https://lucide.dev/license");}
     void visit(String url){guarded(()->startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url))));}
     void setDestination(boolean note){
-        var b=ReadingBridge.request(this,"destination",note?"new":"old");
-        if(b==null&&!note){info("请先更新大肥鱼伴读");return;}
+        ReadingBridge.request(this,"destination",note?"new":"old");
         ReadingBridge.destination(this,note);draw();
     }
     static String scopeName(String key){return switch(key){
@@ -92,6 +92,10 @@ public final class NotebookSettings extends WhaleUi {
     void toggle(LinearLayout box,String glyph,String title,String key,boolean def){
         var toggle=new SwitchMaterial(this);toggle.setChecked(options.getBoolean(key,def));toggle.setContentDescription(title);
         var line=item(glyph,title,false,toggle::toggle);line.addView(toggle);box.addView(line,-1,-2);
-        toggle.setOnCheckedChangeListener((button,value)->{options.edit().putBoolean(key,value).apply();if(key.equals("dark"))recreate();});
+        toggle.setOnCheckedChangeListener((button,value)->{
+            var edit=options.edit().putBoolean(key,value);
+            if(DeskSession.CLOSE_ON_EXIT.equals(key)&&value)edit.remove(DeskSession.KEY).remove(DeskSession.AT_DESK);
+            edit.apply();if(key.equals("dark"))recreate();
+        });
     }
 }

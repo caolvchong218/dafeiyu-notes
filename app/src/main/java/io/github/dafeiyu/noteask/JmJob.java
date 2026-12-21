@@ -93,11 +93,13 @@ public final class JmJob extends JobService {
                 JmQueue.update(this,row,row.sample()?"生成样张":"正在查询作品",0,0);
                 List<File> pages=row.sample()?sample(work):
                         JmSource.download(row.id,work,(done,total)->JmQueue.update(this,row,"下载中",done,total),
-                            row.remote?null:series->series.store(this));
+                            row.remote?null:series->series.store(this),
+                            meta->JmDetails.save(this,meta.id,meta.title,meta.pages));
                 JmPdf.write(pages,part,(done,total)->JmQueue.update(this,row,"合成 PDF",done,total));
                 try(ParcelFileDescriptor p=ParcelFileDescriptor.open(part,ParcelFileDescriptor.MODE_READ_ONLY);
                     PdfRenderer reader=new PdfRenderer(p)){
                     if(reader.getPageCount()!=pages.size())throw new IOException("PDF 页数核对失败");
+                    if(!row.sample())JmDetails.local(this,row.id,reader.getPageCount());
                 }
             }
             JmQueue.publish(this,row,part);
@@ -107,6 +109,10 @@ public final class JmJob extends JobService {
                 if(series!=null)series.queueInitial(this,row.id,row.origin);
             }
             boolean saved=row.remote||JmDownloads.publish(this,row.id);
+            if(!row.remote&&!row.sample()){
+                var ready=JmQueue.local(this,row.id);
+                if(ready!=null&&ready.token.equals(row.token))JmFiling.file(this,ready);
+            }
             if(row.origin!=JmSeries.AUTO)notifyResult(saved);
         }catch(Exception | OutOfMemoryError e){
             if(!Thread.currentThread().isInterrupted()){

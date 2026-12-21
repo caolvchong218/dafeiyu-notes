@@ -38,12 +38,13 @@ public final class HomeActivity extends AppCompatActivity {
         document=text("",12);document.setTextColor(muted);document.setSingleLine();document.setEllipsize(android.text.TextUtils.TruncateAt.END);captions.addView(document);
         captions.setOnClickListener(v->showDocuments());bar.addView(captions,new LinearLayout.LayoutParams(0,-2,1));
         bar.addView(new Symbol(this,"square-pen","新对话",blue,21,v->newConversation()),dp(45),dp(46));
+        if(BuildConfig.NOTES_EDITION)bar.addView(new Symbol(this,"book-open","返回书库",ink,21,v->openPreferred()),dp(45),dp(46));
         if(!Ui.compact(this)){
         if(!BuildConfig.PHONE_EDITION){
             bar.addView(new Symbol(this,"download","本地下载",ink,21,v->startActivity(new Intent(this,JmActivity.class))),dp(45),dp(46));
             bar.addView(new Symbol(this,"file-up","批量导入",ink,21,v->startActivity(new Intent(this,FileInboxActivity.class))),dp(45),dp(46));
         }
-        bar.addView(new Symbol(this,"book-open","打开笔记",ink,21,v->openPreferred()),dp(45),dp(46));
+        if(!BuildConfig.NOTES_EDITION)bar.addView(new Symbol(this,"book-open","打开笔记",ink,21,v->openPreferred()),dp(45),dp(46));
         bar.addView(new Symbol(this,"power","阅读助手开关",ink,21,v->startActivity(new Intent(this,BackgroundControlActivity.class))),dp(45),dp(46));
         }
         bar.addView(new Symbol(this,"settings","打开设置",ink,21,v->startActivity(new Intent(this,SettingsActivity.class).putExtra("settings",true))),dp(45),dp(46));page.addView(bar);
@@ -69,6 +70,7 @@ public final class HomeActivity extends AppCompatActivity {
         chat.focusQuestion();
     }
     private void chooseThread(String id){
+        if(!HomeThreads.visible(id))return;
         chat.switchDocument(id);HomeThreads.remember(this,id);updateTitle();hideDocuments();
     }
     private void showDocuments(){
@@ -82,7 +84,7 @@ public final class HomeActivity extends AppCompatActivity {
         list.addView(create,new LinearLayout.LayoutParams(-1,-2));Ui.gap(list,18);
         TextView section=text("最近对话",12);section.setTextColor(muted);list.addView(section);Ui.gap(list,10);
         int topRows=list.getChildCount();
-        for(String title:DocumentCatalog.titles(this)){
+        for(String title:HomeThreads.titles(this)){
             String display=HomeThreads.display(this,title);TextView row=text(display,14);row.setMaxLines(2);row.setEllipsize(android.text.TextUtils.TruncateAt.END);row.setPadding(dp(14),dp(14),dp(14),dp(14));
             if(title.equals(chat.document())){row.setTextColor(blue);row.setBackground(Ui.bg(pale,12,this));}
             row.setOnClickListener(v->chooseThread(title));
@@ -93,8 +95,11 @@ public final class HomeActivity extends AppCompatActivity {
         Ui.gap(list,14);linkedRows=Ui.column(this);list.addView(linkedRows);showLinked(false);
         if(!BuildConfig.PHONE_EDITION){TextView resources=control("本地下载","本地下载",v->{hideDocuments();startActivity(new Intent(this,JmActivity.class));});resources.setTextSize(15);panel.addView(resources,new LinearLayout.LayoutParams(-1,-2));}
         TextView trash=control("回收站","恢复已删除的聊天记录",v->{hideDocuments();showTrash();});trash.setTextSize(14);trash.setTextColor(muted);panel.addView(trash,new LinearLayout.LayoutParams(-1,-2));
+        if(BuildConfig.NOTES_EDITION){
+            TextView library=control("返回书库","返回书库",v->{hideDocuments();openPreferred();});library.setTextSize(15);panel.addView(library,new LinearLayout.LayoutParams(-1,-2));
+        }
         if(Ui.compact(this)){
-            TextView notebook=control("返回笔记","返回 Notein 阅读",v->{hideDocuments();openNotebook(false);});notebook.setTextSize(15);panel.addView(notebook,new LinearLayout.LayoutParams(-1,-2));
+            if(!BuildConfig.NOTES_EDITION){TextView notebook=control("返回笔记","返回 Notein 阅读",v->{hideDocuments();openNotebook(false);});notebook.setTextSize(15);panel.addView(notebook,new LinearLayout.LayoutParams(-1,-2));}
             TextView background=control("阅读助手","阅读助手开关",v->{hideDocuments();startActivity(new Intent(this,BackgroundControlActivity.class));});background.setTextSize(15);panel.addView(background,new LinearLayout.LayoutParams(-1,-2));
             if(!BuildConfig.PHONE_EDITION){TextView intake=control("导入到笔记","批量导入到笔记",v->{hideDocuments();startActivity(new Intent(this,FileInboxActivity.class));});intake.setTextSize(15);panel.addView(intake,new LinearLayout.LayoutParams(-1,-2));}
         }
@@ -134,7 +139,7 @@ public final class HomeActivity extends AppCompatActivity {
     }
     private void hideDocuments(){if(drawer!=null){screen.removeView(drawer);drawer=null;linkedRows=null;chat.resumeEmbedded();}}
     private void archiveDocument(String title){
-        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("删除这份聊天？").setMessage(HomeThreads.display(this,title)+"\n\n聊天、草稿和待发送附件将移入回收站，随时可恢复。Notein 文档和相册原图不受影响。")
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("删除这份聊天？").setMessage(HomeThreads.display(this,title)+"\n\n聊天、草稿和待发送附件将移入回收站，随时可恢复。原文档和相册原图不受影响。")
             .setNegativeButton("取消",null).setPositiveButton("移入回收站",(dialog,which)->{
                 chat.pauseEmbedded();try{Session.forDocument(this,title).archive();chat.refreshDocument(title);
                     if(title.equals(chat.document())){String next=HomeThreads.current(this);chat.switchDocument(next);HomeThreads.remember(this,next);updateTitle();}
@@ -144,7 +149,7 @@ public final class HomeActivity extends AppCompatActivity {
     }
     private void showTrash(){
         ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();ArrayList<org.json.JSONObject> records=new ArrayList<>();
-        for(var e:getSharedPreferences("conversation_trash",0).getAll().entrySet())try{var record=new org.json.JSONObject((String)e.getValue());if(!record.optBoolean("restored")){record.put("id",e.getKey());records.add(record);}}catch(Exception ignored){}
+        for(var e:getSharedPreferences("conversation_trash",0).getAll().entrySet())try{var record=new org.json.JSONObject((String)e.getValue());if(!record.optBoolean("restored")&&HomeThreads.visible(record.optString("title"))){record.put("id",e.getKey());records.add(record);}}catch(Exception ignored){}
         records.sort((a,b)->Long.compare(b.optLong("time"),a.optLong("time")));
         for(var r:records){ids.add(r.optString("id"));labels.add(HomeThreads.display(this,r.optString("title"))+"\n"+new java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.CHINA).format(new java.util.Date(r.optLong("time"))));}
         if(ids.isEmpty()){new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("回收站").setMessage("没有待恢复的聊天").setPositiveButton("关闭",null).show();return;}
@@ -154,6 +159,7 @@ public final class HomeActivity extends AppCompatActivity {
         }).setNegativeButton("关闭",null).show();
     }
     void attachment(String label,Session target){
+        if(label.equals("从书库添加 PDF")){pickPaper(target);return;}
         if(label.equals("从剪贴板暂存选文")){ClipboardManager cm=getSystemService(ClipboardManager.class);if(cm.hasPrimaryClip()){CharSequence s=cm.getPrimaryClip().getItemAt(0).getText();if(s!=null)target.addExcerpt(s.toString());}return;}
         if(label.equals("截取当前页")){openNotebook(true);return;}
         pickerDocument=target.documentTitle;
@@ -162,7 +168,38 @@ public final class HomeActivity extends AppCompatActivity {
         if(label.equals("文件"))i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","text/plain","text/markdown","text/csv","application/json","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.ms-powerpoint","application/vnd.openxmlformats-officedocument.presentationml.presentation"});
         try{startActivityForResult(i,10);}catch(ActivityNotFoundException e){Toast.makeText(this,"系统没有可用的文件选择器",Toast.LENGTH_SHORT).show();}
     }
+    private void pickPaper(Session target){
+        LinkedBooks.papers(this,papers->{
+            if(!resumed||isFinishing()||isDestroyed()||!target.documentTitle.equals(chat.document()))return;
+            if(papers==null||papers.isEmpty()){
+                Toast.makeText(this,papers==null?"书库读取失败，请重试":"书库还没有 PDF",Toast.LENGTH_SHORT).show();return;
+            }
+            EditText search=new EditText(this);search.setHint("搜索标题或文件夹");search.setSingleLine();
+            search.setPadding(dp(20),dp(12),dp(20),dp(12));
+            var adapter=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new ArrayList<>(papers));
+            search.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){
+                    String key=s.toString().trim().toLowerCase(java.util.Locale.ROOT);
+                    adapter.setNotifyOnChange(false);adapter.clear();
+                    for(var p:papers)if(p.toString().toLowerCase(java.util.Locale.ROOT).contains(key))adapter.add(p);
+                    adapter.notifyDataSetChanged();
+                }
+                public void afterTextChanged(android.text.Editable s){}
+            });
+            new androidx.appcompat.app.AlertDialog.Builder(this).setCustomTitle(search)
+                .setAdapter(adapter,(d,which)->{
+                    try{target.importUris(java.util.Collections.singletonList(adapter.getItem(which).uri(this)));}
+                    catch(RuntimeException e){Toast.makeText(this,"无法打开这份 PDF，请检查原件",Toast.LENGTH_SHORT).show();}
+                }).setNegativeButton("取消",null).show();
+        });
+    }
     private void openPreferred(){
+        if(BuildConfig.NOTES_EDITION){
+            startActivity(new Intent().setClassName(this,ReadingBridge.COMPANION+".LibraryActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            finish();return;
+        }
         if(ReadingBridge.newTarget(this)){
             Intent i=getPackageManager().getLaunchIntentForPackage(ReadingBridge.NOTES);
             if(i!=null){startActivity(i);return;}

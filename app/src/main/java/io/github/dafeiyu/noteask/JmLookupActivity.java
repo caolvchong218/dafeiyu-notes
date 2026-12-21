@@ -48,6 +48,9 @@ public final class JmLookupActivity extends AppCompatActivity {
     private int searchVersion,previewAt=-1,previewSize;
     private final Set<String> submitting=new HashSet<>();
     private final ExecutorService translations=Executors.newSingleThreadExecutor();
+    private final ExecutorService pageChecks=Executors.newFixedThreadPool(2);
+    private final List<Future<?>> pageTasks=new ArrayList<>();
+    private int pageGeneration;
     private final List<TextView> titleViews=new ArrayList<>();
     private final Map<Integer,JmTranslation.Result> translatedBatches=new LinkedHashMap<>();
     private Future<?> pendingTranslation;
@@ -56,7 +59,10 @@ public final class JmLookupActivity extends AppCompatActivity {
     private final Handler main=new Handler(Looper.getMainLooper());
     private static final class Item {
         final String id,title,player;
+        int pages;
+        boolean checked;
         Item(String id,String title,String player){this.id=id;this.title=title;this.player=player;}
+        Item(JmSearch.Hit h){this(h.id,h.title,null);pages=h.pages;}
     }
     // One in-memory snapshot of the inactive tab. A source switch never submits a search.
     private static final class InactiveSource {
@@ -217,6 +223,7 @@ public final class JmLookupActivity extends AppCompatActivity {
         tab.setTextColor(selected?Color.WHITE:Palette.tone(this,Palette.BLUE));
     }
     private void clearResults(){
+        cancelPageChecks();
         searchVersion++;
         if(pendingSearch!=null)pendingSearch.cancel(true);
         pendingSearch=null;busy=false;more=false;at=0;nextPage=1;keyword="";currentPlayer=null;
@@ -285,7 +292,7 @@ public final class JmLookupActivity extends AppCompatActivity {
                     new Handler(Looper.getMainLooper()).post(()->{
                         var a=ref.get();
                         if(a==null||a.isFinishing()||a.isDestroyed()||a.bili||!a.busy||a.searchVersion!=version||!a.loaded.isEmpty())return;
-                        for(var hit:first.hits)if(a.ids.add(hit.id))a.loaded.add(new Item(hit.id,hit.title,null));
+                        for(var hit:first.hits)if(a.ids.add(hit.id))a.loaded.add(new Item(hit));
                         if(a.loaded.isEmpty())return;
                         a.previewAt=target;a.previewSize=a.loaded.size();a.more=first.more;a.display(target);
                     });
@@ -293,7 +300,7 @@ public final class JmLookupActivity extends AppCompatActivity {
                 more=result.more;
                 for(JmSearch.Hit h:result.hits){
                     if(h.id!=null&&h.id.matches("[1-9][0-9]{0,11}")&&h.title!=null&&!h.title.trim().isEmpty())
-                        items.add(new Item(h.id,h.title,null));
+                        items.add(new Item(h));
                 }
             }
         }catch(IOException | RuntimeException e){
@@ -351,6 +358,7 @@ public final class JmLookupActivity extends AppCompatActivity {
     }
     private void display(int first){
         if(first<0||first>=loaded.size())return;
+        cancelPageChecks();
         at=first;
         if(!starts.contains(first))starts.add(first);
         int iBatch=starts.indexOf(first);
@@ -368,12 +376,57 @@ public final class JmLookupActivity extends AppCompatActivity {
             line.addView(id,weight());
             if(bili)line.addView(button("复制播放链接",false,v->copyPlayer(h.player)));
             else{
-                MaterialButton action=button("下载 PDF",false,v->select(h.id));
+                if(h.pages==0)h.pages=JmDetails.read(this,h.id,JmSeries.read(this,h.id)).pages;
+                if(h.pages>0)showCount(h,id);
+                else if(visible&&!h.checked)checkCount(h,id);
+                else showCount(h,id);
+                MaterialButton action=button("下载 PDF",false,v->{
+                    JmDetails.save(this,h.id,h.title,h.pages);
+                    select(h.id);
+                });
                 actions.put(h.id,action);line.addView(action);
             }
             card.addView(line);
         }
         updateControls();scroll.scrollTo(0,0);translateBatch();
+    }
+    private void cancelPageChecks(){
+        pageGeneration++;
+        for(var task:pageTasks)task.cancel(true);
+        pageTasks.clear();
+    }
+    private void showCount(Item h,TextView label){
+        label.setText("JM"+h.id+"  ·  "+(h.pages>0?"全书 "+h.pages+" 页":"查页数"));
+        if(h.pages==0){
+            label.setTextColor(Palette.tone(this,Palette.BLUE));
+            label.setOnClickListener(v->checkCount(h,label));
+        }else{
+            label.setTextColor(Palette.tone(this,Palette.SOFT));
+            label.setOnClickListener(null);
+        }
+    }
+    private void checkCount(Item h,TextView label){
+        label.setText("JM"+h.id+"  ·  查询页数…");label.setOnClickListener(null);
+        int version=pageGeneration;
+        String id=h.id;
+        var ref=new WeakReference<>(this);
+        var target=new WeakReference<>(label);
+        pageTasks.add(pageChecks.submit(()->{
+            if(Thread.currentThread().isInterrupted())return;
+            int pages=0;
+            try{pages=JmMeta.lookup(id).pages;}catch(IOException|RuntimeException ignored){}
+            if(Thread.currentThread().isInterrupted())return;
+            int total=pages;
+            new Handler(Looper.getMainLooper()).post(()->{
+                var a=ref.get();var view=target.get();
+                if(a==null||view==null||a.isDestroyed()||a.isFinishing()||a.pageGeneration!=version)return;
+                h.checked=true;h.pages=total;
+                a.showCount(h,view);
+                // Keep searches in memory. Only persist details for a requested download.
+                if(total>0&&(a.submitting.contains(id)||JmQueue.local(a,id)!=null))
+                    JmDetails.save(a,id,h.title,total);
+            });
+        }));
     }
     private void syncTranslationSwitch(){
         syncingTranslation=true;
@@ -482,6 +535,7 @@ public final class JmLookupActivity extends AppCompatActivity {
         for(JmQueue.Row row:JmQueue.rows(this)){
             if(!row.id.equals(id))continue;
             if(JmQueue.READY.equals(row.state)&&JmQueue.pdf(this,id).isFile()){
+                if(JmHistory.restore(this,id))JmFiling.recover(this);
                 startActivity(new Intent(this,JmReader.class).putExtra("id",id));return;
             }
             if(JmQueue.WAIT.equals(row.state)){
@@ -544,6 +598,7 @@ public final class JmLookupActivity extends AppCompatActivity {
         super.onStop();
     }
     @Override protected void onDestroy(){
+        cancelPageChecks();pageChecks.shutdownNow();
         cancelTranslation();translations.shutdownNow();worker.shutdownNow();super.onDestroy();
     }
     @Override protected void onSaveInstanceState(Bundle state){

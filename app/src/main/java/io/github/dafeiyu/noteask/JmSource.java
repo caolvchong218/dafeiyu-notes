@@ -26,6 +26,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -107,10 +108,14 @@ final class JmSource {
     static List<File> download(String digits, File dir, Progress progress) throws IOException {
         return download(digits,dir,progress,null);
     }
-    static List<File> download(String digits, File dir, Progress progress,java.util.function.Consumer<JmSeries> directory) throws IOException {
+    static List<File> download(String digits, File dir, Progress progress, Consumer<JmSeries> directory) throws IOException {
+        return download(digits, dir, progress, directory, null);
+    }
+    static List<File> download(String digits, File dir, Progress progress, Consumer<JmSeries> directory,
+                               Consumer<JmMeta> metadata) throws IOException {
         if (digits == null || !ID.matcher(digits).matches()) throw new Failure("JM 编号应为 1 至 12 位正整数。");
         try {
-            return fetch(digits, dir, progress,directory);
+            return fetch(digits, dir, progress, directory, metadata);
         } catch (Failure known) {
             throw known;
         } catch (InterruptedIOException interrupted) {
@@ -123,18 +128,21 @@ final class JmSource {
         }
     }
 
-    private static List<File> fetch(String digits, File dir, Progress progress,java.util.function.Consumer<JmSeries> directory) throws IOException {
+    private static List<File> fetch(String digits, File dir, Progress progress, Consumer<JmSeries> directory,
+                                    Consumer<JmMeta> metadata) throws IOException {
         if (!dir.isDirectory() && !dir.mkdirs()) throw new Failure("无法创建下载目录。");
         if (dir.getUsableSpace() < 48L * MIB) throw new Failure(SPACE);
         Session session = new Session();
         Catalog api = new Catalog();
         Selection selection;
         try {
-            selection = selection(digits, api.get("/album?id=" + digits));
+            JSONObject album = api.get("/album?id=" + digits);
+            selection = selection(digits, album);
+            if (metadata != null) metadata.accept(JmMeta.fromAlbum(digits, album));
         } catch (Unreachable offline) {
             // A network outage may affect just one delivery channel. Never retry an access denial.
             api = null;
-            selection = new Selection(digits,album(digits, session.html("/album/" + digits)));
+            selection = new Selection(digits,album(digits, session.html("/album/" + digits), metadata));
         }
         Selection chosen=directory==null?selection:selection.local(digits);
         if(chosen.ids.size()>MAX_CHAPTERS)throw new Failure(LIMIT);
@@ -180,6 +188,10 @@ final class JmSource {
     }
 
     static List<String> album(String expected, String html) throws IOException {
+        return album(expected, html, null);
+    }
+
+    static List<String> album(String expected, String html, Consumer<JmMeta> metadata) throws IOException {
         Matcher wrap = WRAPPER.matcher(html);
         if (wrap.find()) {
             try {
@@ -203,8 +215,9 @@ final class JmSource {
             if (!ID.matcher(id).matches() || old != null && !old.equals(id)) throw new Failure(FORMAT);
             if (ordered.size() > MAX_CHAPTERS) throw new Failure(LIMIT);
         }
-        if (ordered.isEmpty()) return java.util.Collections.singletonList(expected);
         if (new HashSet<>(ordered.values()).size() != ordered.size()) throw new Failure(FORMAT);
+        if (metadata != null) metadata.accept(JmMeta.fromVerifiedHtml(expected, html));
+        if (ordered.isEmpty()) return java.util.Collections.singletonList(expected);
         return new ArrayList<>(ordered.values());
     }
 
@@ -368,6 +381,12 @@ final class JmSource {
         private final long start = System.nanoTime();
         private int active = -1;
         private String cookies = "", imageHost = "";
+        private final boolean preview;
+        Catalog() { this(false); }
+        private Catalog(boolean preview) { this.preview = preview; }
+        static JSONObject previewAlbum(String id) throws IOException {
+            return new Catalog(true).get("/album?id=" + id);
+        }
         static String[] routes(){return HOSTS.clone();}
         static boolean checkSettings(int index)throws IOException{
             if(index<0||index>=HOSTS.length)throw new IOException("线路编号无效");
@@ -387,7 +406,9 @@ final class JmSource {
                 throw new Failure(BAD);
             }
             int initial = active < 0 ? lastGood : active;
-            for (int attempt = 0; attempt < HOSTS.length; attempt++) {
+            // Optional metadata must never occupy a worker for a whole download retry cycle.
+            int attempts = preview ? 1 : HOSTS.length;
+            for (int attempt = 0; attempt < attempts; attempt++) {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("任务已停止。");
                 int index = (initial + attempt) % HOSTS.length;
                 try {
@@ -411,7 +432,7 @@ final class JmSource {
                     lastGood = index;
                     return out;
                 } catch (Failure denial) {
-                    cached = null;
+                    if (!preview) cached = null;
                     throw denial;
                 } catch (IOException unavailable) {
                     active = -1;
@@ -421,14 +442,15 @@ final class JmSource {
         }
 
         private JSONObject request(int index, String path) throws IOException {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("任务已停止。");
             long stamp = System.currentTimeMillis() / 1000;
             HttpURLConnection c = (HttpURLConnection) new URL("https://" + HOSTS[index] + path).openConnection();
             try {
                 String checksum = checksum(stamp);
                 c.setInstanceFollowRedirects(false);
                 c.setUseCaches(false);
-                c.setConnectTimeout(6500);
-                c.setReadTimeout(25_000);
+                c.setConnectTimeout(preview ? 2_000 : 6500);
+                c.setReadTimeout(preview ? 3_500 : 25_000);
                 c.setRequestProperty("Accept", "application/json");
                 c.setRequestProperty("token", checksum);
                 c.setRequestProperty("tokenparam", stamp + ",2.1.15");

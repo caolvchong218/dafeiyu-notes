@@ -18,9 +18,17 @@ public final class BubbleService extends Service {
     static String foregroundApp(){BubbleService s=active.get();return s==null?"":s.foreground;}
     static void closePanel(){BubbleService s=active.get();if(s!=null&&s.panel!=null)s.panel.close();}
     static void ensure(android.content.Context c){ensure(c,false);}
-    static void ensure(android.content.Context c,boolean explicitStart){if(BackgroundControl.enabled(c)&&(explicitStart||!running())&&new Config(c).p.getBoolean("assistantEnabled",true)&&Settings.canDrawOverlays(c))try{c.startForegroundService(new Intent(c,BubbleService.class));}catch(RuntimeException ignored){}}
-    static void open(android.content.Context c){if(BackgroundControl.enabled(c)&&Settings.canDrawOverlays(c))c.startForegroundService(new Intent(c,BubbleService.class).setAction("open"));}
-    static void openSide(android.content.Context c){if(BackgroundControl.enabled(c)&&Settings.canDrawOverlays(c))c.startForegroundService(new Intent(c,BubbleService.class).setAction("side"));}
+    private static boolean allowed(android.content.Context c){
+        return BackgroundControl.enabled(c)&&(!BuildConfig.NOTES_EDITION||BackgroundControl.floating(c))&&Settings.canDrawOverlays(c);
+    }
+    static void ensure(android.content.Context c,boolean explicitStart){
+        if((explicitStart||!running())&&BackgroundControl.floating(c))launch(c,null);
+    }
+    private static void launch(android.content.Context c,String action){
+        if(allowed(c))try{c.startForegroundService(new Intent(c,BubbleService.class).setAction(action));}catch(RuntimeException ignored){}
+    }
+    static void open(android.content.Context c){launch(c,"open");}
+    static void openSide(android.content.Context c){launch(c,"side");}
     static void external(boolean value){BubbleService s=active.get();if(s!=null&&s.panel!=null)s.panel.external(value);}
     static void documentChanged(android.content.Context c,String title){
         if(!BackgroundControl.enabled(c))return;
@@ -65,8 +73,8 @@ public final class BubbleService extends Service {
             .setContentText("点此管理悬浮助手与文档跟随").setSmallIcon(R.drawable.ic_noteask).setContentIntent(open)
             .setOngoing(true).addAction(new Notification.Action.Builder(null,"暂停阅读助手",closePi).build()).build();
         foregroundNotice(n);
-        if (!BackgroundControl.enabled(this)||!Settings.canDrawOverlays(this)) { stopSelf(); return; }
-        ProfileIntake.start(this);
+        if (!allowed(this)) { stopSelf(); return; }
+        if(!BuildConfig.NOTES_EDITION)ProfileIntake.start(this);
         manager = getSystemService(WindowManager.class);
         bubble = new ImageView(this);bubble.setImageResource(R.drawable.ic_deepseek_whale);
         bubble.setScaleType(ImageView.ScaleType.FIT_CENTER);int pad=Ui.dp(this,8);bubble.setPadding(pad,pad,pad,pad);
@@ -100,19 +108,15 @@ public final class BubbleService extends Service {
         });
         bubble.setOnClickListener(v -> {String title=NoteinAccessService.currentTitle();if(title!=null)documentChanged(this,title);showPanel();});
         bubble.setVisibility(View.GONE);
-        try { manager.addView(bubble,params);monitor.post(watch); } catch (RuntimeException e) { stopSelf(); }
+        try { manager.addView(bubble,params);monitor.post(watch); } catch (RuntimeException e) { bubble=null;stopSelf(); }
     }
-    // Both assistant manifests declare specialUse. The standalone notebook shares source
-    // with them but does not register this service or start a foreground process.
-    @android.annotation.SuppressLint("ForegroundServiceType")
     private void foregroundNotice(Notification n){
-        if(BuildConfig.NOTES_EDITION)throw new IllegalStateException("独立笔记不启动悬浮服务");
         if(Build.VERSION.SDK_INT>=34)startForeground(1,n,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(1,n);
     }
     private void pollForeground(){
         if(!getSystemService(android.os.PowerManager.class).isInteractive()){refreshVisibility();return;}
-        if(new Config(this).p.getBoolean("linkNotein",true)&&NoteinLink.permitted(this)){
+        if(new Config(this).p.getBoolean("linkNotein",!BuildConfig.NOTES_EDITION)&&NoteinLink.permitted(this)){
             long now=System.currentTimeMillis(),start=scannedUntil==0?now-60000:scannedUntil-1000;
             try{
                 android.app.usage.UsageEvents events=getSystemService(android.app.usage.UsageStatsManager.class).queryEvents(start,now);
@@ -128,14 +132,14 @@ public final class BubbleService extends Service {
         if(panel!=null)panel.documentLinkState(NoteinAccessService.connected());
         boolean unlocked=getSystemService(android.os.PowerManager.class).isInteractive()&&!getSystemService(KeyguardManager.class).isKeyguardLocked();
         if(panel!=null&&!capturing)panel.screenLocked(!unlocked);
-        boolean show=!capturing&&NoteinLink.shouldShow(new Config(this).p.getBoolean("linkNotein",true),NoteinLink.permitted(this),foreground,chatVisible,unlocked);
+        boolean show=!capturing&&NoteinLink.shouldShow(new Config(this).p.getBoolean("linkNotein",!BuildConfig.NOTES_EDITION),NoteinLink.permitted(this),foreground,chatVisible,unlocked);
         bubble.setVisibility(show?View.VISIBLE:View.GONE);
     }
     private android.graphics.Point screenSize(){android.graphics.Point p=new android.graphics.Point();manager.getDefaultDisplay().getSize(p);return p;}
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         if(intent!=null&&"stop".equals(intent.getAction())){BackgroundControl.pause(this);stopSelf();return START_NOT_STICKY;}
-        if(!BackgroundControl.enabled(this)){stopSelf();return START_NOT_STICKY;}
-        ProfileIntake.start(this);
+        if(!allowed(this)||bubble==null){stopSelf();return START_NOT_STICKY;}
+        if(!BuildConfig.NOTES_EDITION)ProfileIntake.start(this);
         if(intent!=null&&"open".equals(intent.getAction()))showPanel();
         if(intent!=null&&"side".equals(intent.getAction())){showPanel();panel.dock();}
         return START_STICKY;
@@ -144,7 +148,7 @@ public final class BubbleService extends Service {
         if(panel==null)panel=new OverlayChat(this,()->{chatVisible=false;refreshVisibility();});
         chatVisible=true;panel.show();refreshVisibility();
     }
-    @Override public void onTaskRemoved(Intent intent){if(BackgroundControl.enabled(this)&&new Config(this).p.getBoolean("assistantEnabled",true))RecoveryReceiver.schedule(this);super.onTaskRemoved(intent);}
+    @Override public void onTaskRemoved(Intent intent){if(BackgroundControl.enabled(this)&&BackgroundControl.floating(this))RecoveryReceiver.schedule(this);super.onTaskRemoved(intent);}
     @Override public void onDestroy() {
         monitor.removeCallbacksAndMessages(null);if(panel!=null)panel.destroy();
         if(active.get()==this){active.clear();if(!NoteinAccessService.connected())ProfileIntake.stop();}

@@ -35,11 +35,8 @@ public final class ShelfImportActivity extends WhaleUi {
                     startActivity(ReadingBridge.toNotes(uris,"*/*").setClassName(ReadingBridge.COMPANION,ReadingBridge.COMPANION+".FileInboxActivity"));
                     finish();return;
                 }
-                if(!local&&!getIntent().getBooleanExtra("routed",false)){
-                    var choice=ReadingBridge.request(this,"destination",null);
-                    if(choice!=null&&!choice.getBoolean(ReadingBridge.TARGET,true)){
-                        startActivity(ReadingBridge.toNotes(uris,"*/*").setClassName(ReadingBridge.COMPANION,ReadingBridge.COMPANION+".FileInboxActivity"));finish();return;
-                    }
+                if(!local&&!getIntent().getBooleanExtra("routed",false)&&!ReadingBridge.prefer(this)){
+                    startActivity(ReadingBridge.toNotes(uris,"*/*").setClass(this,FileInboxActivity.class));finish();return;
                 }
                 job.begin(uris,path);
             }catch(Exception e){job.started=true;job.done=true;job.errors.add(Shelf.error(e));}

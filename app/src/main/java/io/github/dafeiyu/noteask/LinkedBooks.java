@@ -30,7 +30,27 @@ final class LinkedBooks {
     }
     final List<Entry> rows=new ArrayList<>();
     interface Callback {void loaded(LinkedBooks books);}
-    static boolean supported(){return !BuildConfig.PHONE_EDITION&&!BuildConfig.NOTES_EDITION&&ProfileIntake.user()==0;}
+    static boolean supported(){return !BuildConfig.PHONE_EDITION&&ProfileIntake.user()==0;}
+    // The notebook provides its own shelf. Its paths never pass through the paired provider.
+    interface Library {List<Paper> chatPapers();}
+    static final class Paper {
+        final String title,folder;
+        final java.io.File file;
+        Paper(String title,String folder,java.io.File file){this.title=title;this.folder=folder;this.file=file;}
+        @Override public String toString(){return folder.isBlank()?title:title+"\n"+folder;}
+        Uri uri(Context c){
+            return androidx.core.content.FileProvider.getUriForFile(c,c.getPackageName()+".files",file,CurrentDocument.expectedName(title));
+        }
+    }
+    static void papers(Context c,java.util.function.Consumer<List<Paper>> callback){
+        var app=c.getApplicationContext();
+        IO.execute(()->{
+            List<Paper> list=new ArrayList<>();
+            try{if(app instanceof Library source&&ProfileIntake.user()==0)list.addAll(source.chatPapers());}
+            catch(RuntimeException ignored){MAIN.post(()->callback.accept(null));return;}
+            MAIN.post(()->callback.accept(list));
+        });
+    }
     static void request(Context activity,Callback callback){
         if(!supported())return;
         var app=activity.getApplicationContext();

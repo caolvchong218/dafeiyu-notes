@@ -9,14 +9,24 @@ final class HomeThreads {
     private static final String LAST="lastHomeTitle", FREE="聊天 · ";
     static final String DEFAULT="未关联文档";
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("companion_threads",0);}
+    // DeskAi owns these threads. Opening one here would also bypass its page/selection reader.
+    static boolean visible(String id){
+        return id!=null&&!id.isBlank()&&(!BuildConfig.NOTES_EDITION||!id.matches("笔记-[0-9A-Fa-f-]{32,38}"));
+    }
+    static java.util.List<String> titles(Context c){
+        var list=DocumentCatalog.titles(c);
+        if(BuildConfig.NOTES_EDITION)list.removeIf(id->!visible(id));
+        return list;
+    }
     static String current(Context c){
         String id=BuildConfig.PHONE_EDITION?null:prefs(c).getString(LAST,null);
-        if(id==null||DocumentCatalog.hidden(c,id))id=Session.get(c).documentTitle;
-        if(!DocumentCatalog.hidden(c,id))return id;
-        for(String title:DocumentCatalog.titles(c))return title;
+        if(!visible(id)||DocumentCatalog.hidden(c,id))id=BuildConfig.NOTES_EDITION?DEFAULT:Session.get(c).documentTitle;
+        if(visible(id)&&!DocumentCatalog.hidden(c,id))return id;
+        for(String title:titles(c))return title;
         return DocumentCatalog.hidden(c,DEFAULT)?create(c):DEFAULT;
     }
     static void remember(Context c,String id){
+        if(!visible(id))return;
         if(!BuildConfig.PHONE_EDITION)prefs(c).edit().putString(LAST,id).apply();
         else Session.selectDocument(c,id);
     }

@@ -22,6 +22,7 @@ public final class MigratedSource extends ContentProvider {
     @Override public boolean onCreate(){return true;}
     private Context checked(){
         Context c=getContext();
+        if(c!=null&&Binder.getCallingUid()==android.os.Process.myUid()&&c.getPackageName().equals(getCallingPackage()))return c;
         if(c==null||ProfileIntake.user()!=0||!ReadingBridge.COMPANION.equals(getCallingPackage())
             ||!ReadingBridge.installed(c,ReadingBridge.COMPANION))throw new SecurityException();
         try{
@@ -35,6 +36,20 @@ public final class MigratedSource extends ContentProvider {
     private static String normalized(String title){return DocumentThreads.title(CurrentDocument.expectedName(title));}
     @Override public Bundle call(String method,String arg,Bundle extras){
         Context c=checked();
+        if("file_jm".equals(method)){
+            if(!JmQueue.valid(arg)||JmInbox.SAMPLE.equals(arg))return null;
+            long identity=Binder.clearCallingIdentity();
+            try{
+                // Derive the one allowed read-only path. Never accept a caller-supplied URL.
+                Uri source=new Uri.Builder().scheme("content").authority(ReadingBridge.COMPANION+".inbox")
+                        .appendPath("resources").appendPath("JM"+arg+".pdf").build();
+                Bundle reply=new Bundle();
+                boolean ok=JmShelf.fromCompanion(c,arg,source);
+                if(ok)c.getSharedPreferences(JmFiling.PREF,0).edit().putLong("paired",SystemClock.elapsedRealtime()).apply();
+                reply.putBoolean("ok",ok);
+                return reply;
+            }finally{Binder.restoreCallingIdentity(identity);}
+        }
         if("recent_reading".equals(method)){
             long id=Binder.clearCallingIdentity();
             try{return BookContinuity.describe(c);}finally{Binder.restoreCallingIdentity(id);}

@@ -39,6 +39,7 @@ public final class LibraryActivity extends WhaleUi {
     private LibraryOrder order=new LibraryOrder();
     Set<String> foldersForDrop(){return folderNames;}
     private long lastOpened;
+    private Book resumeBook;
     private Set<String> folderNames=new LinkedHashSet<>();
     private Set<String> starredFolders=Collections.emptySet();
     private ExportHub export;
@@ -59,21 +60,48 @@ public final class LibraryActivity extends WhaleUi {
         body.addView(footer);footer.setVisibility(View.GONE);setContentView(screen);
         grid.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol)grid.post(this::layout);});
         build();layout();load();
+        // A cold launch should return to the reader only if it was the last screen.
+        // Back to the library, file imports and backup commands stay on their own route.
+        if(state==null&&Intent.ACTION_MAIN.equals(getIntent().getAction())&&!getIntent().hasExtra("command")
+                &&options.getBoolean(DeskSession.AT_DESK,false)){
+            String id=DeskSession.load(options).focus;
+            if(id!=null)startActivity(DeskActivity.read(this,id));
+        }
     }
     private void load(){
         work(()->{List<Book> list=Shelf.scan(this);FolderIndex index=Shelf.folderInfo(this);
             folderNames=index.names;starredFolders=index.stars;return list;},list->{
-            collection.clear();collection.addAll(list);loaded=true;build();refresh(false);
+            collection.clear();collection.addAll(list);loaded=true;updateResumeBook();build();refresh(false);
             String command=getIntent().getStringExtra("command");getIntent().removeExtra("command");
             if("backup".equals(command))export.backup(collection);
             else if("restore".equals(command))export.chooseRestore();
         });
     }
+    private void updateResumeBook(){
+        DeskSession previous=DeskSession.load(options);
+        resumeBook=null;
+        if(previous.tabs.isEmpty())return;
+        var books=new HashMap<String,Book>();
+        for(Book b:collection)if(!b.trashed())books.put(b.id,b);
+        var current=previous.retain(books.keySet());
+        if(!current.tabs.equals(previous.tabs))current.save(options,options.getBoolean(DeskSession.AT_DESK,false));
+        resumeBook=books.get(current.focus);
+    }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);}
+    private final Runnable reloadFiled=()->{if(!isFinishing()&&!isDestroyed())load();};
+    private final SharedPreferences.OnSharedPreferenceChangeListener filingChanged=(prefs,key)->{
+        grid.removeCallbacks(reloadFiled);grid.postDelayed(reloadFiled,250);
+    };
     @Override protected void onResume(){
         super.onResume();
         if(FishTheme.dark(this)!=dark){recreate();return;}
+        getSharedPreferences(JmFiling.PREF,0).registerOnSharedPreferenceChangeListener(filingChanged);
+        JmFiling.recover(this);
         if(loaded)load();
+    }
+    @Override protected void onPause(){
+        getSharedPreferences(JmFiling.PREF,0).unregisterOnSharedPreferenceChangeListener(filingChanged);
+        grid.removeCallbacks(reloadFiled);super.onPause();
     }
     @Override protected void onSaveInstanceState(Bundle out){
         out.putString("folder",folder);out.putString("kind",kind);out.putString("area",area);super.onSaveInstanceState(out);
@@ -104,6 +132,7 @@ public final class LibraryActivity extends WhaleUi {
                 if(title.equals("标签")){closeDrawer();chooseTag();}else navigate(title,"");
             });if(i==0)drag.target(shortcut,"");primary.addView(shortcut);gap(primary,4);
         }
+        primary.addView(item("message-circle","AI 伴读",false,()->{closeDrawer();openChat();}));
         p.addView(primary);gap(p,12);line(p);gap(p,9);
         var fhead=pad(row(),8,0,0,0);flex(fhead,text("文件夹",12,muted,true));tool(fhead,"folder-plus","新建文件夹",()->newFolder("")).tint(muted);p.addView(fhead);
         var folders=col();var sorted=new ArrayList<>(folderNames);sorted.sort(String.CASE_INSENSITIVE_ORDER);
@@ -119,7 +148,7 @@ public final class LibraryActivity extends WhaleUi {
         flex(p,foldersScroll);gap(p,10);line(p);gap(p,8);
         p.addView(item("download","本地下载",false,()->{
             closeDrawer();
-            if(!ReadingBridge.showCompanion(this,"downloads"))startActivity(new Intent(this,JmActivity.class));
+            JmActivity.openDownloads(this);
         }));
         p.addView(item("trash-2","回收站",area.equals("回收站"),()->navigate("回收站","")));
         p.addView(item("settings","设置",false,()->{closeDrawer();startActivity(new Intent(this,NotebookSettings.class));}));
@@ -141,6 +170,7 @@ public final class LibraryActivity extends WhaleUi {
         if(tags.isEmpty()){info("点文档旁的更多操作添加标签");return;}
         var m=menu("标签");for(String t:tags)m.option("tag",t,()->navigate("# "+t,""));m.show();
     }
+    private void openChat(){startActivity(new Intent(this,HomeActivity.class));}
     private void renderTop(){
         nav.removeAllViews();pad(nav,compact()?9:20,10);if(compact()||collapse)tool(nav,"panel-left","打开侧栏",this::toggleSide);
         if(showSearch){
@@ -156,6 +186,13 @@ public final class LibraryActivity extends WhaleUi {
         title=shortText(text(folder.isEmpty()?area:Shelf.basename(folder),compact()?19:22,ink,true));titles.addView(title);
         summary=shortText(sub(""));gap(titles,4);titles.addView(summary);flex(nav,pad(titles,5,0));
         if(picking){nav.addView(button("全选",false,this::allVisible));gap(nav,9);nav.addView(button("完成",true,()->setPicking(false)));return;}
+        if(resumeBook!=null&&sw()>=780&&!area.equals("回收站")){
+            Book book=resumeBook;
+            var resume=button("继续阅读",false,()->open(book));
+            resume.setContentDescription("继续阅读 "+book.title());
+            nav.addView(resume);gap(nav,5);
+        }
+        if((compact()||collapse)&&sw()>=480)tool(nav,"message-circle","AI 伴读",this::openChat).tint(blue);
         tool(nav,"search","全局搜索",()->{showSearch=true;renderTop();showKeyboard(search);});
         if(!compact())tool(nav,"square-check","多选",()->setPicking(true));
         tool(nav,"ellipsis","文档操作",this::more);gap(nav,9);
@@ -190,7 +227,10 @@ public final class LibraryActivity extends WhaleUi {
         }m.show();
     }
     private void more(){
-        var m=menu("文档操作").option("square-check","批量选择",()->setPicking(true))
+        var m=menu("文档操作");
+        Book book=resumeBook;
+        if(book!=null)m.option("book-open","继续阅读",book.title(),()->open(book));
+        m.option("square-check","批量选择",()->setPicking(true))
             .option("folder-plus","新建文件夹",()->newFolder(folder)).option("image-plus","从相册导入",()->pick(true))
             .option("combine","合并选定文档",()->setPicking(true))
             .option("file-archive","备份资料库",()->export.backup(collection))
@@ -250,6 +290,7 @@ public final class LibraryActivity extends WhaleUi {
             }))).option("folder-plus","添加子文件夹",()->newFolder(path))
             .option("trash-2","移到回收站",()->confirm("移入回收站？","文件夹内的文档均可从回收站恢复。","移入",()->guarded(()->{
                 long time=System.currentTimeMillis();for(Book b:collection)if(Shelf.under(b.folder(),path))b.set("trash",time).save();
+                updateResumeBook();
                 var names=Shelf.folders(this);names.removeIf(f->Shelf.under(f,path));Shelf.storeFolders(this,names);navigate("所有文档","");load();
             }))).show();
     }
@@ -401,6 +442,7 @@ public final class LibraryActivity extends WhaleUi {
         Runnable act=()->guarded(()->{
             long now=remove?System.currentTimeMillis():0;
             for(Book b:docs)b.set("trash",now).save();
+            if(remove)updateResumeBook();
             setPicking(false);load();info((remove?"已移入回收站 ":"已恢复 ")+docs.size()+" 份");
         });
         if(remove)confirm("移到回收站？","可随时恢复这 "+docs.size()+" 份文档和关联笔迹，原始文件不变。","移入",act);else act.run();

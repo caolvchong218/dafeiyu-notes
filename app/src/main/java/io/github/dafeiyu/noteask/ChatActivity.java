@@ -17,7 +17,12 @@ public final class ChatActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);setFinishOnTouchOutside(false);
         String title=getIntent().getStringExtra("document");
-        if(title==null){String current=NoteinAccessService.currentTitle();if(current!=null)BubbleService.documentChanged(this,current);title=Session.get(this).documentTitle;}
+        if(title==null){
+            String current=NoteinAccessService.currentTitle();
+            if(current!=null)BubbleService.documentChanged(this,current);
+            title=BuildConfig.NOTES_EDITION&&current==null&&!canFloat()?HomeThreads.current(this):Session.get(this).documentTitle;
+        }
+        if(!HomeThreads.visible(title)){finish();return;}
         if(title!=null)Session.selectDocument(this,title);
         target=title==null?Session.get(this):Session.forDocument(this,title);
         action=getIntent().getStringExtra("action");
@@ -63,10 +68,14 @@ public final class ChatActivity extends Activity {
     }
     // Keep temporary gallery URI grants alive until selected files are copied locally.
     private void finishAfterImport(){if(isFinishing()||isDestroyed())return;if(target.importing){handler.postDelayed(this::finishAfterImport,80);return;}importingResult=false;done(true);}
+    private boolean canFloat(){
+        return BackgroundControl.enabled(this)&&BackgroundControl.floating(this)&&android.provider.Settings.canDrawOverlays(this);
+    }
     private void done(boolean open){
         if(completed)return;completed=true;target.changed();BubbleService.external(false);
-        if(open&&BuildConfig.PHONE_EDITION&&(!BackgroundControl.enabled(this)||!new Config(this).p.getBoolean("assistantEnabled",false)||!android.provider.Settings.canDrawOverlays(this))){
-            startActivity(new Intent(this,HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        if(open&&(BuildConfig.PHONE_EDITION||BuildConfig.NOTES_EDITION)&&!canFloat()){
+            HomeThreads.remember(this,target.documentTitle);
+            startActivity(new Intent(this,HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
         }else if(open){if("askSelection".equals(action))BubbleService.openSide(this);else BubbleService.open(this);}
         finish();
     }

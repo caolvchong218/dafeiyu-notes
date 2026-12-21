@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f9ff">
+  <title>大肥鱼笔记与大肥鱼伴读 · Android 下载</title>
+  <meta name="description" content="大肥鱼笔记已内置 AI 伴读。下载 Android 安装包，阅读 PDF、手写批注、选文提问。继续使用 Notein 也可单独安装大肥鱼伴读。">
+  <link rel="canonical" href="https://caolvchong218.github.io/dafeiyu-notes/">
+  <link rel="icon" href="notes.png">
+  <meta property="og:title" content="大肥鱼笔记与大肥鱼伴读 · Android 下载">
+  <meta property="og:description" content="选中原文就能问，翻回上一本书，接着上次的对话。">
+  <meta property="og:image" content="https://caolvchong218.github.io/dafeiyu-notes/notes.png">
+  <meta property="og:url" content="https://caolvchong218.github.io/dafeiyu-notes/">
+  <style>
+    :root { --ink:#132748; --text:#465d7a; --blue:#1957da; --line:#d8e4f7; --pale:#eef4ff; }
+    * { box-sizing:border-box; }
+    body {
+      min-height:100vh; margin:0; color:var(--ink);
+      background:radial-gradient(ellipse 64% 52% at 50% 36%, #e1edff 0%, transparent 88%), linear-gradient(#f5f9ff,#fcfdff);
+      font:16px/1.65 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    }
+    a, button { color:inherit; text-decoration:none; -webkit-tap-highlight-color:transparent; }
+    button { border:none; cursor:pointer; font:inherit; }
+    a:focus-visible, button:focus-visible, summary:focus-visible { outline:3px solid #306adf; outline-offset:4px; }
+    h1, h2, p { margin:0; }
+    svg { display:block; flex:none; }
+    .icon { width:1.2em; height:1.2em; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+    .row { display:flex; align-items:center; gap:9px; }
+    header, footer { justify-content:space-between; }
+    header { max-width:1140px; margin:auto; padding:24px 36px; }
+    .brand { gap:7px; font-size:21px; letter-spacing:1px; font-weight:800; }
+    nav { font-size:14px; font-weight:600; color:#304b70; }
+    nav a, button { padding:9px 13px; border-radius:12px; }
+    nav a:hover, footer a:hover { color:var(--blue); text-decoration:underline; text-underline-offset:4px; }
+    button { background:#fff; box-shadow:0 1px 4px #34588e0c,inset 0 0 0 1px var(--line); }
+    button:hover { color:var(--blue); box-shadow:inset 0 0 0 1px #a5bfe9; }
+    [hidden] { display:none !important; }
+    #manual { display:block; width:min(90%,390px); margin:0 auto; padding:10px; color:var(--ink); background:white; border:1px solid var(--line); border-radius:10px; }
+    main, footer { width:min(934px, 92%); margin:auto; }
+    .hero { text-align:center; padding:clamp(34px,7vh,80px) 0 40px; }
+    .system { justify-content:center; gap:7px; color:var(--blue); font-size:14px; font-weight:650; }
+    h1 { padding:12px 0 15px; font-size:clamp(40px,5.2vw,61px); font-weight:800; letter-spacing:-.035em; line-height:1.27; text-indent:.4em; }
+    h1 span { display:inline-block; position:relative; color:var(--blue); }
+    .mark { position:absolute; left:0; bottom:-.07em; width:100%; height:.19em; }
+    .hero p:last-child { font-size:17px; color:var(--text); }
+    .apps { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px; }
+    article {
+      display:flex; flex-direction:column; padding:32px; border-radius:26px; background:white;
+      border:1px solid var(--line); box-shadow:0 14px 40px -17px #13356624;
+    }
+    .primary { border-color:#acc8ff; box-shadow:0 14px 44px -14px #1a62df30; }
+    article .row { gap:20px; }
+    img { width:92px; height:92px; border-radius:23%; background:#ecf2ff; }
+    h2 { font-size:clamp(23px,2.5vw,27px); font-weight:750; letter-spacing:-.02em; }
+    .edition { color:var(--text); font-size:14px; margin-top:3px; }
+    .edition span { padding-left:10px; margin-left:10px; border-left:1px solid #c6d5ea; }
+    .primary .edition span { color:var(--blue); font-weight:650; }
+    .intro { flex:1; margin:23px 0 26px; line-height:1.85; color:var(--text); }
+    .download { justify-content:center; gap:10px; font-size:17px; min-height:54px; font-weight:650; border-radius:15px; background:var(--pale); color:var(--blue); }
+    .download:hover { background:#e2edff; }
+    .primary .download { color:white; background:var(--blue); }
+    .primary .download:hover { background:#1049c4; }
+    .download:active { transform:translateY(1px); }
+    .hint { justify-content:center; margin:26px 0 0; color:var(--text); font-size:14px; }
+    .hint svg { color:#5178ba; }
+    footer { border-top:1px solid var(--line); margin-top:clamp(44px,9vh,100px); padding:22px 0 32px; color:var(--text); font-size:14px; }
+    footer .row { gap:22px; }
+    @media(max-width:860px) {
+      article { padding:23px; }
+      article .row { gap:14px; }
+      img { width:72px; height:72px; }
+      .apps { gap:16px; }
+    }
+    @media(max-width:700px) {
+      main, footer { width:min(92%,480px); }
+      header { padding:15px 4%; }
+      .brand { font-size:18px; gap:4px; }
+      .brand svg { width:35px; }
+      nav.row { gap:2px; font-size:13px; }
+      nav a, button { gap:6px !important; padding:9px; }
+      .hero { padding:22px 0 26px; }
+      h1 { font-size:clamp(33px,9.6vw,44px); padding:10px 0 12px; }
+      .hero p:last-child { font-size:15px; }
+      .apps { grid-template-columns:1fr; }
+      article { border-radius:21px; padding:21px; }
+      .intro { font-size:15px; margin:15px 0 17px; line-height:1.7; }
+      .download { min-height:49px; font-size:16px; border-radius:13px; }
+      .hint { align-items:baseline; gap:6px; margin:21px auto 0; font-size:13px; }
+      .hint svg { align-self:flex-start; margin-top:3px; }
+      footer { margin-top:32px; font-size:13px; }
+      footer .row { gap:14px; }
+    }
+    @media(max-width:359px) {
+      .brand svg { width:30px; }
+      nav a svg { display:none; }
+      .hero p:last-child { font-size:14px; }
+      article { padding:16px; }
+      img { height:60px; width:60px; }
+      h2 { font-size:21px; }
+      .edition { font-size:13px; }
+      footer { flex-wrap:wrap; }
+    }
+  </style>
+</head>
+<body>
+  <header class="row">
+    <div class="brand row">
+      <svg width="43" height="38" viewBox="0 0 50 44" fill="none" aria-hidden="true">
+        <path fill="#205de0" d="M4 21c2-8 10-12 19-9 8 2 10 11 16 9-3-3-4-7-3-11 4 0 7 2 9 6 1-3 3-4 5-4 0 8-5 13-10 14-4 11-16 16-26 13C5 37 1 29 4 21Z"/>
+        <path fill="#92c8ff" d="M6 32c9 6 22 2 29-3-5 10-20 14-29 3Z"/>
+        <circle cx="12" cy="23" r="2.2" fill="#fff"/>
+        <path d="M18 7q-1-5-6-5m10 5q1-4 5-4" stroke="#205de0" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      大肥鱼
+    </div>
+    <nav class="row" aria-label="项目与分享">
+      <a class="row" href="https://github.com/caolvchong218/dafeiyu-notes">GitHub
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg>
+      </a>
+      <button class="row" type="button" id="copy" hidden>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3h8a3 3 0 0 1 2 1"/></svg>
+        <span aria-live="polite">复制链接</span>
+      </button>
+    </nav>
+  </header>
+  <input id="manual" aria-label="长按复制下载页链接" type="text" readonly hidden>
+  <main>
+    <div class="hero">
+      <p class="system row">
+        <svg width="22" height="16" viewBox="0 0 24 17" fill="currentColor" aria-hidden="true">
+          <path d="M1 16a11 11 0 0 1 22 0Z"/>
+          <path d="m5 1 3 5m11-5-3 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          <g fill="white"><circle cx="7" cy="11" r="1.2"/><circle cx="17" cy="11" r="1.2"/></g>
+        </svg>
+        Android 11 及以上
+      </p>
+      <h1>读到哪，<span>问到哪<svg class="mark" viewBox="0 0 180 12" preserveAspectRatio="none" aria-hidden="true"><path d="M2 10Q85-6 178 7Q126 5 3 12Z" fill="#8cb6ff"/></svg></span>。</h1>
+      <p>笔记已内置伴读，选一款安装就好。</p>
+    </div>
+    <div class="apps">
+      <article class="primary">
+        <div class="row">
+          <img src="notes.png" width="92" height="92" alt="">
+          <div>
+            <h2>大肥鱼笔记</h2>
+            <p class="edition">v1.2.0<span>内置伴读</span></p>
+          </div>
+        </div>
+        <p class="intro">在书库里打开 PDF，手写批注，选中原文就能问。每本书都有自己的对话，也可以单独聊天或打开悬浮窗。</p>
+        <a class="download row" href="https://github.com/caolvchong218/dafeiyu-notes/releases/latest/download/dafeiyu-notes.apk">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v3a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-3"/></svg>
+          下载笔记 APK
+        </a>
+      </article>
+      <article>
+        <div class="row">
+          <img src="companion.png" width="92" height="92" alt="">
+          <div>
+            <h2>大肥鱼伴读</h2>
+            <p class="edition">v1.0.3<span>独立版</span></p>
+          </div>
+        </div>
+        <p class="intro">习惯用 Notein？保留原来的书库，在旁边打开伴读小窗。选一段文字，或附上图片和文件，边读边问。</p>
+        <a class="download row" href="https://github.com/caolvchong218/dafeiyu-notes/releases/latest/download/dafeiyu-companion.apk">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v3a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-3"/></svg>
+          下载伴读 APK
+        </a>
+      </article>
+    </div>
+    <p class="hint row">
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.3"/></svg>
+      阅读和手写可直接使用。开启 AI 问答需要在设置中填入自己的 API 密钥。
+    </p>
+  </main>
+  <footer class="row">
+    <a href="https://github.com/caolvchong218/dafeiyu-notes/blob/main/LICENSE">MIT License</a>
+    <div class="row">
+      <a href="https://github.com/caolvchong218/dafeiyu-notes#开始使用">使用说明</a>
+      <a href="https://github.com/caolvchong218/dafeiyu-notes/releases">版本记录</a>
+    </div>
+  </footer>
+  <script>
+    const button = document.querySelector('#copy');
+    const label = button.querySelector('span');
+    const manual = document.querySelector('#manual');
+    const url = document.querySelector('link[rel=canonical]').href;
+    let timer;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      clearTimeout(timer);
+      try {
+        await navigator.clipboard.writeText(url);
+        manual.hidden = true;
+        label.textContent = '已复制';
+      } catch {
+        manual.value = url;
+        manual.hidden = false;
+        manual.select();
+        label.textContent = '请手动复制';
+      }
+      timer = setTimeout(() => { label.textContent = '复制链接'; }, 2500);
+    });
+  </script>
+</body>
+</html>

@@ -147,18 +147,25 @@ final class Shelf {
         Result(Book b,boolean d){book=b;duplicate=d;}
     }
     static Result receive(Context c,Uri uri,String where,Consumer<String> progress)throws Exception{
+        return receive(c,uri,where,progress,null);
+    }
+    static Result receive(Context c,Uri uri,String where,Consumer<String> progress,String verifiedJmId)throws Exception{
         if(uri==null||!"content".equals(uri.getScheme())||uri.getAuthority()==null)throw new IOException("未获得读取权限，请从文件管理或分享中重新选择");
         String authority=uri.getAuthority().substring(uri.getAuthority().lastIndexOf('@')+1);
         if(authority.startsWith(c.getPackageName()+"."))throw new IOException("这份文件已经在资料库中，可使用复制功能");
-        String name=description(uri,c),ext=extension(name);
+        String name=verifiedJmId==null?description(uri,c):"JM"+verifiedJmId+".pdf",ext=extension(name);
         if(!ext.matches("pdf|doc|docx|ppt|pptx|xls|xlsx|txt|md|markdown|csv|json|html|htm|epub|caj|png|jpg|jpeg|gif|webp|bmp|heic|heif|whale|in"))
             throw new IOException("暂时无法识别这种格式，请保留原件或转为 PDF");
-        // A failed transfer or conversion never publishes a partial shelf item.
+        return stage(c,dir->receiveInto(c,uri,where,progress,name,ext,dir));
+    }
+    interface StagedImport { Result run(File dir)throws Exception; }
+    // A failed transfer or conversion never publishes a partial shelf item.
+    static Result stage(Context c,StagedImport job)throws Exception{
         File incoming=new File(c.getCacheDir(),"incoming");
         if(!incoming.isDirectory()&&!incoming.mkdirs()&&!incoming.isDirectory())throw new IOException("无法创建收件目录");
         File dir=new File(incoming,Book.uuid());
         if(!dir.mkdir())throw new IOException("无法暂存文件，请检查存储空间");
-        try{return receiveInto(c,uri,where,progress,name,ext,dir);}
+        try{return job.run(dir);}
         finally{
             // Only this unique, uncommitted cache directory belongs to this transfer.
             File[] files=dir.listFiles();
@@ -206,11 +213,18 @@ final class Shelf {
                 if(!converted.renameTo(pdf))throw new IOException("未能保存图片页");
             }else OfficePages.render(original,pdf,ext);
         }
-        Book b=Book.create(dir,unique(c,Book.nameOf(name),where),realPdf?"PDF":ext.toUpperCase(Locale.ROOT),where);
+        return commitDocument(c,dir,where,name,original,hash,realPdf,progress);
+    }
+    static Result commitDocument(Context c,File dir,String where,String name,File original,String hash,
+                                 boolean readOutline,Consumer<String> progress)throws Exception{
+        File pdf=new File(dir,"source.pdf");
+        String requested=JmIdentity.number(name);
+        String kind=original.equals(pdf)?"PDF":extension(name).toUpperCase(Locale.ROOT);
+        Book b=Book.create(dir,unique(c,Book.nameOf(name),where),kind,where);
         b.set("sha",hash).set("original",original.getName()).set("filename",name);
         if(!requested.isEmpty())b.set("jmId",requested);
         progress.accept("正在整理页面");JSONObject content=pdfStructure(pdf,b.cover());
-        if(realPdf)PdfWords.outline(pdf,content);
+        if(readOutline)PdfWords.outline(pdf,content);
         b.savePages(content);
         File parent=root(c),dest=new File(parent,b.id);
         if(!parent.isDirectory()&&!parent.mkdirs()&&!parent.isDirectory())throw new IOException("无法创建笔记目录");

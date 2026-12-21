@@ -8,6 +8,6 @@ public final class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context,Intent intent){
         if(!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())&&!Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction()))return;
         BackgroundControl.resume(context);
-        if (!BuildConfig.PHONE_EDITION) { JmJob.schedule(context); JmWidget.refresh(context); }
+        if (!BuildConfig.PHONE_EDITION&&!BuildConfig.NOTES_EDITION) { JmJob.schedule(context); JmWidget.refresh(context); }
     }
 }

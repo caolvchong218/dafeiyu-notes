@@ -41,6 +41,8 @@ public final class DeskActivity extends WhaleUi {
     boolean aiVisible,floating,minimal,dragging,ready;
     boolean conversationOnly;
     private String resumeFocus;
+    private DeskSession opening;
+    private String pageBook,pageId;
     float ratio=.347f,split=.5f,fx,fy,fw,fh;
     int oldWidth,oldHeight;
     String mainId,secondId;
@@ -50,6 +52,9 @@ public final class DeskActivity extends WhaleUi {
     private final Runnable hideBadge=()->{if(zoomText!=null)zoomText.animate().alpha(0).setDuration(175).start();};
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);restored=saved;export=new ExportHub(this);tools=new DeskTools(this);navigator=new DeskNavigator(this);
+        getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
+            @Override public void handleOnBackPressed(){backFromDesk();}
+        });
         screen=new FrameLayout(this);screen.setBackgroundColor(base);column=col();screen.addView(column,new FrameLayout.LayoutParams(-1,-1));
         top=pad(row(),7,2,8,2);top.setBackgroundColor(white);column.addView(top,-1,dp(48));
         penBar=pad(row(),8,0);penBar.setBackgroundColor(white);column.addView(penBar,-1,dp(46));
@@ -78,12 +83,10 @@ public final class DeskActivity extends WhaleUi {
         loading=new ProgressBar(this);desk.addView(loading,new FrameLayout.LayoutParams(dp(35),dp(35),Gravity.CENTER));
         ratio=options.getFloat("aiRatio",.347f);split=options.getFloat("split",.5f);aiVisible=options.getBoolean("aiDefault",true);
         floating=options.getBoolean("floatChat",false);
-        if(saved!=null){aiVisible=saved.getBoolean("aiVisible");floating=saved.getBoolean("floating");minimal=saved.getBoolean("minimal");restoreAi=saved.getBoolean("restoreAi");focusWriting=saved.getBoolean("focusWriting");resumeFocus=saved.getString("focus");}
+        if(saved!=null){aiVisible=saved.getBoolean("aiVisible");floating=saved.getBoolean("floating");minimal=saved.getBoolean("minimal");restoreAi=saved.getBoolean("restoreAi");focusWriting=saved.getBoolean("focusWriting");}
         conversationOnly=saved==null?BookContinuity.TALK.equals(getIntent().getAction()):saved.getBoolean("conversationOnly");
         if(conversationOnly)aiVisible=true;
         divider.setVisibility(View.GONE);handle.setVisibility(View.GONE);resize.setVisibility(View.GONE);aiWindow.setVisibility(View.GONE);
-        mainId=saved==null?getIntent().getStringExtra("id"):saved.getString("primary");
-        secondId=saved==null?null:saved.getString("secondary");
         desk.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot)layoutDesk();});
         setContentView(screen);WindowCompat.setDecorFitsSystemWindows(getWindow(),true);
         ViewCompat.setOnApplyWindowInsetsListener(screen,(v,insets)->{
@@ -92,15 +95,71 @@ public final class DeskActivity extends WhaleUi {
             if(Build.VERSION.SDK_INT>=35)v.setPadding(system.left,system.top,system.right,Math.max(system.bottom,ime.bottom));
             return insets;
         });
-        if(saved!=null&&saved.getStringArrayList("visibleTabs")!=null){
-            var ids=new ArrayList<>(saved.getStringArrayList("visibleTabs"));
-            Shelf.IO.execute(()->{
-                var available=new LinkedHashMap<String,Book>();
-                for(String id:ids)try{if(Book.validId(id)){var b=Book.open(this,id);if(!b.trashed())available.put(id,b);}}catch(Exception ignored){}
-                runOnUiThread(()->{if(!ready&&!isDestroyed()&&!isFinishing())titles.putAll(available);});
+        // Android recreation always restores the live desk, even in close-on-exit mode.
+        DeskSession session;
+        if(saved!=null&&saved.containsKey(DeskSession.KEY))session=DeskSession.decode(saved.getString(DeskSession.KEY));
+        else if(saved!=null&&saved.getStringArrayList("visibleTabs")!=null)
+            session=new DeskSession(saved.getStringArrayList("visibleTabs"),saved.getString("primary"),saved.getString("secondary"),saved.getString("focus"));
+        else session=DeskSession.load(options).select(getIntent().getStringExtra("id"));
+        if(saved==null)requestPage(getIntent());
+        else{pageBook=saved.getString("pageBook");pageId=saved.getString("pageId");}
+        restoreTabs(session);
+    }
+    // An explicit page belongs to a book, not to the first pane that finishes loading.
+    private void requestPage(Intent intent){
+        pageId=intent.getStringExtra("page");
+        pageBook=pageId==null?null:intent.getStringExtra("id");
+        intent.removeExtra("page");
+    }
+    private void jumpRequested(PaperViewport paper){
+        if(paper.closed||!paper.doc.book.id.equals(pageBook)||pageId==null)return;
+        if(!paper.initialized){
+            paper.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+                @Override public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob){
+                    if(!paper.initialized&&!paper.closed)return;
+                    v.removeOnLayoutChangeListener(this);
+                    jumpRequested(paper);
+                }
             });
+            return;
         }
-        open(mainId,false,getIntent().getStringExtra("page"));
+        int page=paper.doc.number(pageId);
+        pageBook=pageId=null;
+        if(page>=0)paper.jump(page,false);
+    }
+    private void restoreTabs(DeskSession session){
+        opening=session;
+        int job=++generation;
+        loading.setVisibility(View.VISIBLE);
+        Shelf.IO.execute(()->{
+            var available=new LinkedHashMap<String,Book>();
+            for(String id:session.tabs)try{
+                var b=Book.open(this,id);
+                if(!b.trashed())available.put(id,b);
+            }catch(IOException ignored){}
+            runOnUiThread(()->{
+                if(job!=generation||isDestroyed()||isFinishing())return;
+                titles.clear();titles.putAll(available);
+                opening=session.retain(available.keySet());
+                if(!available.containsKey(pageBook))pageBook=pageId=null;
+                if(opening.primary==null){info("文档已移除或无法读取");finish();return;}
+                mainId=opening.primary;secondId=opening.secondary;resumeFocus=opening.focus;
+                open(mainId,false,null);
+            });
+        });
+    }
+    private DeskSession snapshot(){
+        if(!ready)return opening;
+        return new DeskSession(titles.keySet(),mainId,secondary==null?secondId:secondary.doc.book.id,
+                resumeFocus!=null?resumeFocus:active.doc.book.id);
+    }
+    private void saveTabs(){
+        if(ready&&!isFinishing())snapshot().save(options,true);
+    }
+    @Override public void finish(){
+        DeskSession state=snapshot();
+        if(!isFinishing()&&options!=null&&state!=null)state.save(options,false);
+        super.finish();
     }
     static Intent read(android.content.Context c,String id){
         return new Intent(c,DeskActivity.class).setAction(Intent.ACTION_VIEW).putExtra("id",id)
@@ -115,14 +174,20 @@ public final class DeskActivity extends WhaleUi {
         boolean talk=BookContinuity.TALK.equals(intent.getAction());
         if(!talk&&!Intent.ACTION_VIEW.equals(intent.getAction()))return;
         String id=intent.getStringExtra("id");if(!Book.validId(id))return;
+        requestPage(intent);
+        boolean pendingRight=ready&&id.equals(secondId);
         hideKeyboard();hideBubble(null);if(ai!=null)ai.save();
         generation++;loading.setVisibility(View.GONE);secondId=null;resumeFocus=null;
         if(!talk&&conversationOnly){conversationOnly=false;minimal(minimal);}
         conversationOnly=talk;if(talk)aiVisible=true;
         boolean found=false;
         for(var v:holders.keySet())if(id.equals(v.doc.book.id)){active(v);found=true;break;}
-        if(found){BookContinuity.touch(this,active.doc.book);if(aiVisible)showAi(false);layoutDesk();}
-        else open(id,false,null);
+        if(!ready){restoreTabs(opening.select(id));return;}
+        if(found){jumpRequested(active);saveTabs();BookContinuity.touch(this,active.doc.book);if(aiVisible)showAi(false);layoutDesk();}
+        else{
+            if(pendingRight){secondId=id;resumeFocus=id;}
+            open(id,pendingRight,null);
+        }
     }
     void expandConversation(){
         if(active==null)return;
@@ -147,12 +212,15 @@ public final class DeskActivity extends WhaleUi {
                     String where=(folder.isEmpty()?"":folder+"  ·  ")+"第 "+(b.data.optInt("current")+1)+" 页";
                     m.option(selected?"check":"book-open",b.title(),where,()->{if(!selected)open(b.id,active==secondary&&secondary!=null,null);});
                 }
-                m.divider().option("files","打开资料库",()->startActivity(new Intent(this,LibraryActivity.class))).show();
+                m.divider().option("files","打开资料库",this::backToLibrary).show();
             });
         });
     }
     private void open(String id,boolean asSecond,String targetPage){
         if(id==null||!Book.validId(id)){info("无法打开笔记");if(primary==null)finish();return;}
+        if(ready&&pageBook!=null&&!id.equals(pageBook)&&!pageBook.equals(mainId)
+                &&(secondary==null||!pageBook.equals(secondary.doc.book.id)))pageBook=pageId=null;
+        if(ready&&(!asSecond||!id.equals(secondId))){secondId=null;resumeFocus=null;}
         for(var view:holders.keySet())if(view.doc.book.id.equals(id)){
             generation++;loading.setVisibility(View.GONE);active(view);if(targetPage!=null)view.jump(view.doc.number(targetPage),true);return;
         }
@@ -164,15 +232,28 @@ public final class DeskActivity extends WhaleUi {
                 Book b=Book.open(this,id);if(b.trashed())throw new IOException("这份笔记已在回收站中");
                 doc=new DeskBook(this,b,msg->runOnUiThread(()->info(msg)));
             }catch(Exception|OutOfMemoryError e){
-                runOnUiThread(()->{if(job==generation&&!isDestroyed()){loading.setVisibility(View.GONE);info("文档读取失败，原件仍在资料库");if(primary==null)finish();}});return;
+                runOnUiThread(()->{
+                    if(job!=generation||isDestroyed()||isFinishing())return;
+                    loading.setVisibility(View.GONE);info("文档读取失败，原件仍在资料库");
+                    if(id.equals(pageBook))pageBook=pageId=null;
+                    secondId=null;resumeFocus=null;
+                    if(primary==null||!titles.containsKey(primary.doc.book.id)){
+                        // A damaged active document must not block access to the other tabs.
+                        titles.remove(id);
+                        opening=snapshot().retain(titles.keySet());
+                        if(opening.primary==null)finish();
+                        else open(opening.primary,false,null);
+                    }else saveTabs();
+                });return;
             }
             runOnUiThread(()->{
                 if(job!=generation||isDestroyed()||isFinishing()){doc.close();return;}
                 loading.setVisibility(View.GONE);attach(doc,asSecond);
                 var v=asSecond?secondary:primary;
                 if(closeAfterOpen==job){closeAfterOpen=-1;keepOnly(v);}
+                jumpRequested(v);
                 if(targetPage!=null){int page=doc.number(targetPage);if(page>=0)v.post(()->v.jump(page,false));}
-                if(!asSecond&&secondId!=null&&!secondId.equals(mainId)&&secondary==null){String other=secondId;secondId=null;open(other,true,null);}
+                if(!asSecond&&secondId!=null&&!secondId.equals(mainId)&&secondary==null)open(secondId,true,null);
             });
         });
     }
@@ -183,15 +264,13 @@ public final class DeskActivity extends WhaleUi {
         surface.addView(paper,new FrameLayout.LayoutParams(-1,-1));surface.addView(tab,new FrameLayout.LayoutParams(-1,-1));
         holders.put(paper,surface);handles.put(paper,tab);
         if(right)secondary=paper;else{primary=paper;mainId=doc.book.id;getIntent().putExtra("id",mainId);}
-        titles.put(doc.book.id,doc.book);if(titles.size()>9){
-            for(String item:new ArrayList<>(titles.keySet()))if(!item.equals(mainId)&&(secondary==null||!item.equals(secondary.doc.book.id))){titles.remove(item);break;}
-        }
+        titles.put(doc.book.id,doc.book);
         active=paper;
         if(right&&resumeFocus!=null&&primary!=null&&resumeFocus.equals(primary.doc.book.id))active=primary;
-        if(right)resumeFocus=null;
+        if(right||secondId==null){secondId=null;resumeFocus=null;}
         BookContinuity.touch(this,active.doc.book);
         if(secondary!=null&&aiVisible&&sw()<1080)floating=true;
-        assemblePanes();ready=true;configureBars();minimal(minimal);
+        assemblePanes();ready=true;opening=null;saveTabs();configureBars();minimal(minimal);
         if(aiVisible)showAi(false);else{if(ai!=null)ai.bind(active);layoutDesk();}
         desk.post(this::layoutDesk);main.postDelayed(()->{if(!paper.closed)paper.save();},480);
     }
@@ -206,12 +285,13 @@ public final class DeskActivity extends WhaleUi {
     }
     void release(PaperViewport v){
         if(v==null)return;
+        if(v.doc.book.id.equals(pageBook))pageBook=pageId=null;
         if(ai!=null&&ai.paper==v)ai.save();
         var surface=holders.remove(v);handles.remove(v);if(surface!=null)panes.removeView(surface);v.close();
     }
     void closeSecond(){
         if(secondary==null)return;
-        release(secondary);secondary=null;active=primary;BookContinuity.touch(this,active.doc.book);assemblePanes();configureBars();if(ai!=null)ai.bind(active);layoutDesk();
+        release(secondary);secondary=null;active=primary;saveTabs();BookContinuity.touch(this,active.doc.book);assemblePanes();configureBars();if(ai!=null)ai.bind(active);layoutDesk();
     }
     void readOther(Book book,boolean side){open(book.id,side,null);}
     void linked(String id,String page){
@@ -220,7 +300,7 @@ public final class DeskActivity extends WhaleUi {
     }
     void active(PaperViewport paper){
         if(active==paper||paper==null||paper.closed)return;
-        hideBubble(null);active=paper;BookContinuity.touch(this,active.doc.book);if(ai!=null)ai.bind(active);configureBars();
+        hideBubble(null);active=paper;saveTabs();BookContinuity.touch(this,active.doc.book);if(ai!=null)ai.bind(active);configureBars();
     }
     void configureBars(){
         top.removeAllViews();if(active==null)return;
@@ -266,21 +346,26 @@ public final class DeskActivity extends WhaleUi {
     }
     void keepOnly(PaperViewport keep){
         if(keep==null||keep.closed||!holders.containsKey(keep))return;
-        generation++;closeAfterOpen=-1;secondId=null;loading.setVisibility(View.GONE);
+        if(!keep.doc.book.id.equals(pageBook))pageBook=pageId=null;
+        generation++;closeAfterOpen=-1;secondId=null;resumeFocus=null;loading.setVisibility(View.GONE);
         if(ai!=null)ai.save();hideBubble(null);
         for(var v:new ArrayList<>(holders.keySet()))if(v!=keep)release(v);
         primary=active=keep;secondary=null;mainId=keep.doc.book.id;getIntent().putExtra("id",mainId);
-        titles.clear();titles.put(mainId,keep.doc.book);
+        titles.clear();titles.put(mainId,keep.doc.book);saveTabs();
         BookContinuity.touch(this,keep.doc.book);assemblePanes();configureBars();
         if(ai!=null)ai.bind(keep);layoutDesk();keep.save();
     }
     void closeTab(Book b){
-        if(titles.size()==1){backToLibrary();return;}titles.remove(b.id);
+        if(titles.remove(b.id)==null)return;
+        if(!titles.containsKey(pageBook))pageBook=pageId=null;
+        generation++;closeAfterOpen=-1;secondId=null;resumeFocus=null;loading.setVisibility(View.GONE);
+        if(titles.isEmpty()){backToLibrary();return;}
+        saveTabs();
         if(secondary!=null&&b.id.equals(secondary.doc.book.id)){closeSecond();return;}
-        if(b.id.equals(primary.doc.book.id)){
+        if(!titles.containsKey(primary.doc.book.id)){
             if(secondary!=null){release(primary);primary=secondary;secondary=null;active=primary;mainId=primary.doc.book.id;getIntent().putExtra("id",mainId);BookContinuity.touch(this,primary.doc.book);
                 assemblePanes();configureBars();if(ai!=null)ai.bind(active);layoutDesk();}
-            else open(new ArrayList<>(titles.keySet()).get(titles.size()-1),false,null);
+            else{rebuildTabs();open(new ArrayList<>(titles.keySet()).get(titles.size()-1),false,null);}
         }else rebuildTabs();
     }
     void more(){
@@ -666,6 +751,7 @@ public final class DeskActivity extends WhaleUi {
         super.onResume();if(FishTheme.dark(this)!=dark){recreate();return;}
         if(options.getBoolean("awake",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         for(var v:holders.keySet()){v.touchTheme();v.ink.loadInput();handles.get(v).refresh();}
+        saveTabs();
         if(active!=null&&!conversationOnly){BookContinuity.touch(this,active.doc.book);tools.build();applyReadingBars();if(chapters!=null)chapters.page();}
         if(ai!=null)ai.resume();readerResumed=true;registerPen(hasWindowFocus());
     }
@@ -682,19 +768,19 @@ public final class DeskActivity extends WhaleUi {
         }
         return super.onKeyDown(k,e);
     }
-    @Override public void onBackPressed(){
+    private void backFromDesk(){
         if(conversationOnly){returnToPage();return;}
         if(active!=null&&(active.words.has()||!active.ink.selection.isEmpty())){active.words.clear();active.ink.clearSelection();return;}
         if(minimal){minimal(false);return;}if(secondary!=null){closeSecond();return;}
         if(aiVisible&&(floating||compact())){hideAi();return;}
-        if(isTaskRoot())backToLibrary();else super.onBackPressed();
+        backToLibrary();
     }
     @Override protected void onSaveInstanceState(Bundle out){
-        out.putBoolean("restoreAi",restoreAi);out.putBoolean("focusWriting",focusWriting);out.putStringArrayList("visibleTabs",new ArrayList<>(titles.keySet()));
+        out.putBoolean("restoreAi",restoreAi);out.putBoolean("focusWriting",focusWriting);
+        out.putString(DeskSession.KEY,snapshot().select(pageBook).encode());
+        out.putString("pageBook",pageBook);out.putString("pageId",pageId);
         if(ai!=null)out.putString("pickerOwner",ai.pickerOwner);
-        out.putBoolean("conversationOnly",conversationOnly);if(active!=null)out.putString("focus",active.doc.book.id);
-        if(primary!=null)out.putString("primary",primary.doc.book.id);
-        if(secondary!=null)out.putString("secondary",secondary.doc.book.id);
+        out.putBoolean("conversationOnly",conversationOnly);
         out.putBoolean("aiVisible",aiVisible);out.putBoolean("floating",floating);out.putBoolean("minimal",minimal);
         super.onSaveInstanceState(out);
     }
